@@ -1,165 +1,92 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fr">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Matéo Busalli - DFIR Investigations & Case Files">
-    <title>Matéo Busalli - Investigations</title>
-    <link rel="stylesheet" href="./css/main.css">
-    <link rel="stylesheet" href="./css/investigations.css">
+    <meta name="description" content="Investigations OSINT & DFIR de Matéo Busalli — analyses conduites dans un cadre légal et éthique.">
+    <title data-i18n="inv.title">Investigations — Matéo Busalli</title>
     <link rel="icon" href="./images/favicon.svg" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./css/main.css">
 </head>
 <body>
-<div class="crt-beam"></div>
-<script>var _t=localStorage.getItem('theme')||(!window.matchMedia||window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');if(_t==='light')document.body.classList.add('light-mode');</script>
 
-    <!-- Scanline overlay -->
-    <div class="scanline-overlay"></div>
-
-    <!-- Boot sequence overlay -->
-    <div id="boot-overlay" class="boot-overlay">
-        <div class="boot-terminal">
-            <div id="boot-lines" class="boot-lines"></div>
-            <div class="boot-cursor">_</div>
-        </div>
-    </div>
-
-    <!-- Header -->
-    <header class="header">
-        <div class="header-content">
-            <a href="index.html" class="logo">
-                <span>Intelligence Notice</span>
-            </a>
-            <button class="burger" id="burger-btn" aria-label="Menu" aria-expanded="false" aria-controls="nav-menu">
-                <span class="burger-bar"></span>
-                <span class="burger-bar"></span>
-                <span class="burger-bar"></span>
+    <header class="site-header">
+        <div class="header-inner">
+            <a href="index.html" class="brand">Matéo Busalli<span class="brand-dot">.</span></a>
+            <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
+                <span></span><span></span><span></span>
             </button>
-            <nav class="nav" id="nav-menu">
-                <a href="index.html" data-i18n="home">Home</a>
-                <a href="candidate.html" data-i18n="profile">Profile</a>
-                <a href="investigations.html" data-i18n="investigations" class="nav-active">Investigations</a>
-                <a href="projects.html" data-i18n="demos">Demos</a>
-                <a href="hr.html" data-i18n="hr">HR</a>
-                <a href="contact.html" data-i18n="contact">Contact</a>
-                <button id="lang-toggle" class="lang-toggle" onclick="i18n.toggleLanguage()">FR</button>
-                <button id="theme-toggle" class="lang-toggle" onclick="theme.toggle()">[LIGHT]</button>
+            <nav class="site-nav" id="site-nav">
+                <a href="index.html" data-i18n="nav.home">Accueil</a>
+                <a href="projects.html" data-i18n="nav.projects">Projets</a>
+                <a href="investigations.html" class="active" data-i18n="nav.investigations">Investigations</a>
+                <a href="cv.html" data-i18n="nav.cv">CV</a>
+                <a href="contact.html" data-i18n="nav.contact">Contact</a>
+                <button class="lang-btn" id="lang-btn" aria-label="Changer de langue">EN</button>
             </nav>
         </div>
     </header>
 
-    <!-- DFIR Workstation Hero -->
-    <section class="dfir-hero">
-        <canvas id="grid-canvas"></canvas>
-        <div class="dfir-hero-content">
-            <div class="dfir-badge">[CLASSIFIED]</div>
-            <h1 id="dfir-typewriter" class="dfir-title" style="color: #ffffff;"></h1>
-            <p class="dfir-subtitle" data-i18n="dfirSubtitle">Digital Forensics &amp; Incident Response  Workstation</p>
-            <div class="dfir-status-bar">
-                <span class="status-dot active"></span>
-                <span data-i18n="dfirStatus">OPERATOR: MATÉO BUSALLI</span>
-                <span class="status-sep">|</span>
-                <span data-i18n="dfirClearance">CLEARANCE: ACADEMIC RESEARCH</span>
-                <span class="status-sep">|</span>
-                <span data-i18n="dfirFramework">FRAMEWORK: LEGAL &amp; ETHICAL OSINT</span>
-            </div>
-        </div>
-    </section>
+    <main>
+        <div class="wrap">
+            <section class="page-head">
+                <span class="eyebrow" data-i18n="inv.eyebrow">OSINT · DFIR</span>
+                <h1 data-i18n="inv.h1">Investigations</h1>
+                <p class="lead" data-i18n="inv.lead">Analyses de fuites et d'incidents, documentées de bout en bout : vecteur d'attaque, indicateurs techniques, hypothèses et plan de remédiation.</p>
+            </section>
 
-    <!-- Legal Disclaimer -->
-    <div class="legal-banner">
-        <span class="legal-icon">[!]</span>
-        <p data-i18n="legalDisclaimer">All investigations are conducted within the strict legal framework of French law and ethical OSINT practices. No unauthorized access or exploitation techniques are used. This work is performed for academic research and defensive security purposes only.</p>
-    </div>
-
-    <!-- Virtual File System -->
-    <section class="container">
-        <div class="section-header-terminal">
-            <span class="prompt-user">investigator@dfir-lab</span>:<span class="prompt-path">~/cases</span>$ <span class="typed-cmd" data-type="ls -la --classified">ls -la --classified</span>
-        </div>
-
-        <div class="file-system">
-            <div class="fs-header">
-                <span>drwxr-x--- investigator dfir-team 4096</span>
-                <span class="fs-path">/home/investigator/cases/</span>
+            <div class="note">
+                <span>⚠</span>
+                <p data-i18n="inv.disclaimer">Toutes les investigations sont menées dans le cadre strict du droit français et des pratiques OSINT éthiques. Aucun accès non autorisé ni technique d'exploitation n'est employé. Ce travail est réalisé à des fins de recherche académique et de sécurité défensive.</p>
             </div>
 
-            <!-- Case Folder: Epitech Leak  Jan 2026 -->
-            <div class="case-folder" id="case-epitech-2026">
-                <div class="folder-header" onclick="toggleCase('case-epitech-2026')">
-                    <div class="folder-icon">[DIR]</div>
-                    <div class="folder-info">
-                        <div class="folder-name">jan-2026-epitech-leak-analysis/</div>
-                        <div class="folder-meta">
-                            <span class="folder-date">2026-01-22</span>
-                            <span class="folder-status status-closed" data-i18n="caseStatusClosed">ANALYSIS COMPLETE</span>
-                            <span class="folder-classification">ACADEMIC RESEARCH</span>
-                        </div>
+            <section class="project-group" style="padding-top: 1rem;">
+                <a href="investigations/epitech-leak-jan2026.html" class="case-card reveal">
+                    <div class="case-card-head">
+                        <h2 data-i18n="inv.epitech.title">Fuite de données Epitech — janvier 2026</h2>
+                        <span class="badge badge-ok" data-i18n="inv.statusDone">Analyse terminée</span>
+                        <span class="badge" data-i18n="inv.academic">Recherche académique</span>
                     </div>
-                    <div class="folder-chevron">&#9658;</div>
-                </div>
-
-                <div class="folder-content">
-                    <!-- Case Summary Terminal -->
-                    <div class="case-terminal">
-                        <div class="terminal-bar">
-                            <div class="terminal-dots">
-                                <span class="dot red"></span>
-                                <span class="dot yellow"></span>
-                                <span class="dot green"></span>
-                            </div>
-                            <span class="terminal-title">case-summary.sh</span>
+                    <p data-i18n="inv.epitech.desc">Analyse d'une fuite publiée sur Breachforums par l'acteur « telaviv » : identification du vecteur Azure AD B2B / Microsoft Graph API, profilage de l'acteur et plan de réponse à incident.</p>
+                    <dl class="meta-grid">
+                        <div>
+                            <dt data-i18n="inv.metaDate">Date</dt>
+                            <dd>2026-01-22</dd>
                         </div>
-                        <div class="terminal-body">
-                            <div class="term-line">
-                                <span class="term-prompt">$</span>
-                                <span class="term-cmd">./analyze --case epitech-leak-jan2026</span>
-                            </div>
-                            <div class="term-output">
-                                <div class="term-line delay-1"><span class="term-info">[INFO]</span> <span data-i18n="caseLoading">Loading case file...</span></div>
-                                <div class="term-line delay-2"><span class="term-ok">[OK]</span> <span data-i18n="caseLoaded">Case loaded successfully</span></div>
-                                <div class="term-line delay-3"><span class="term-separator">═══════════════════════════════════════════</span></div>
-                                <div class="term-line delay-4"><span class="term-label" data-i18n="caseName">CASE:</span> <span data-i18n="caseNameVal">Epitech Data Leak  January 2026</span></div>
-                                <div class="term-line delay-5"><span class="term-label" data-i18n="caseDate">DATE:</span> 2026-01-22 18:16 UTC+1</div>
-                                <div class="term-line delay-6"><span class="term-label" data-i18n="casePlatform">PLATFORM:</span> Breachforums</div>
-                                <div class="term-line delay-7"><span class="term-label" data-i18n="caseActor">THREAT ACTOR:</span> telaviv</div>
-                                <div class="term-line delay-8"><span class="term-label" data-i18n="caseVolume">DATA VOLUME:</span> 5.4 MB</div>
-                                <div class="term-line delay-9"><span class="term-label" data-i18n="caseExposure">EXPOSURE:</span> 1422 views | 28 replies</div>
-                                <div class="term-line delay-10"><span class="term-label" data-i18n="caseRecurrence">RECURRENCE:</span> <span data-i18n="caseRecurrenceVal">31 similar incidents from same actor</span></div>
-                                <div class="term-line delay-11"><span class="term-separator">═══════════════════════════════════════════</span></div>
-                                <div class="term-line delay-12"><span class="term-warn">[!]</span> <span data-i18n="caseCompromised">Compromised data: Name, Surname, Phone, Email</span></div>
-                            </div>
+                        <div>
+                            <dt data-i18n="inv.metaPlatform">Plateforme</dt>
+                            <dd>Breachforums</dd>
                         </div>
-                    </div>
-
-                    <!-- Link to full case page -->
-                    <div class="case-open-link">
-                        <a href="investigations/epitech-leak-jan2026.html" class="case-open-btn">
-                            <span data-i18n="openCase">open case →</span>
-                        </a>
-                    </div>
-                </div>
-            </div>
-
+                        <div>
+                            <dt data-i18n="inv.metaVector">Vecteur</dt>
+                            <dd>Azure AD / Graph API</dd>
+                        </div>
+                        <div>
+                            <dt data-i18n="inv.metaVolume">Volume</dt>
+                            <dd>5,4 Mo</dd>
+                        </div>
+                    </dl>
+                    <span class="card-cta" data-i18n="common.readCase">Lire l'analyse →</span>
+                </a>
+            </section>
         </div>
-    </section>
+    </main>
 
-    <!-- Footer -->
-    <footer class="footer">
-        <div class="footer-content">
-            <span class="footer-prompt">mateo@portfolio:~$&nbsp;</span>
-            <span class="footer-item"><span class="footer-key" data-i18n="footerStatus">STATUS</span>: <span class="footer-val" data-i18n="footerStatusVal">OPEN TO WORK</span></span>
-            <span class="footer-sep">//</span>
-            <span class="footer-item"><span class="footer-key" data-i18n="footerLocation">LOCATION</span>: <span class="footer-val">NICE, FRANCE</span></span>
-            <span class="footer-sep">//</span>
-            <span class="footer-item"><span class="footer-key" data-i18n="footerYear">YEAR</span>: <span class="footer-val">2026</span></span>
-            <span class="footer-cursor">_</span>
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <span data-i18n="footer.copy">© 2026 Matéo Busalli — Montpellier, France</span>
+            <div class="footer-links">
+                <a href="https://github.com/MateoBusalli" target="_blank" rel="noopener">GitHub</a>
+                <a href="https://www.linkedin.com/in/mateo-busalli" target="_blank" rel="noopener">LinkedIn</a>
+                <a href="mailto:mateo.busalli@epitech.eu">Email</a>
+            </div>
         </div>
     </footer>
 
     <script src="./js/i18n.js"></script>
-    <script src="./js/burger.js"></script>
-    <script src="./js/investigations.js"></script>
-    <script src="./js/chat.js"></script>
+    <script src="./js/main.js"></script>
 </body>
 </html>

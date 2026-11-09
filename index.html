@@ -1,311 +1,305 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fr">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Matéo Busalli - Cybersecurity Student Portfolio">
-    <title>Matéo Busalli - Portfolio</title>
-    <link rel="stylesheet" href="./css/main.css">
+    <meta name="description" content="Matéo Busalli — Étudiant en cybersécurité à Epitech. SecOps, DFIR, investigations OSINT. Recherche stage cybersécurité / forensic à partir d'avril 2027.">
+    <title data-i18n="home.title">Matéo Busalli — Cybersécurité & DFIR</title>
     <link rel="icon" href="./images/favicon.svg" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./css/main.css">
 </head>
 <body>
-<div class="crt-beam"></div>
-<script>var _t=localStorage.getItem('theme')||(!window.matchMedia||window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');if(_t==='light')document.body.classList.add('light-mode');</script>
-    <!-- Header -->
-    <header class="header">
-        <div class="header-content">
-            <a href="index.html" class="logo">
-                <span>Intelligence Notice</span>
-            </a>
-            <button class="burger" id="burger-btn" aria-label="Menu" aria-expanded="false" aria-controls="nav-menu">
-                <span class="burger-bar"></span>
-                <span class="burger-bar"></span>
-                <span class="burger-bar"></span>
+
+    <header class="site-header">
+        <div class="header-inner">
+            <a href="index.html" class="brand">Matéo Busalli<span class="brand-dot">.</span></a>
+            <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
+                <span></span><span></span><span></span>
             </button>
-            <nav class="nav" id="nav-menu">
-                <a href="index.html" data-i18n="home">Home</a>
-                <a href="candidate.html" data-i18n="profile">Profile</a>
-                <a href="investigations.html" data-i18n="investigations">Investigations</a>
-                <a href="projects.html" data-i18n="demos">Demos</a>
-                <a href="hr.html" data-i18n="hr">HR</a>
-                <a href="contact.html" data-i18n="contact">Contact</a>
-                <button id="lang-toggle" class="lang-toggle" onclick="i18n.toggleLanguage()">FR</button>
-                <button id="theme-toggle" class="lang-toggle" onclick="theme.toggle()">[LIGHT]</button>
+            <nav class="site-nav" id="site-nav">
+                <a href="index.html" class="active" data-i18n="nav.home">Accueil</a>
+                <a href="projects.html" data-i18n="nav.projects">Projets</a>
+                <a href="investigations.html" data-i18n="nav.investigations">Investigations</a>
+                <a href="cv.html" data-i18n="nav.cv">CV</a>
+                <a href="contact.html" data-i18n="nav.contact">Contact</a>
+                <button class="lang-btn" id="lang-btn" aria-label="Changer de langue">EN</button>
             </nav>
         </div>
     </header>
 
-    <!-- Hero Section -->
-    <section class="hero">
-        <canvas id="matrix-canvas"></canvas>
-        <h1 id="typewriter-text"></h1>
-        <p data-i18n="welcome">Welcome to My Portfolio</p>
-    </section>
-
-    <!-- Quick Stats Bar -->
-    <div class="stats-bar">
-        <div class="stat-item">
-            <span class="stat-number" data-count="5">0</span>
-            <span class="stat-label" data-i18n="statProjects">Projects</span>
-        </div>
-        <div class="stat-item">
-            <span class="stat-number" data-count="3">0</span>
-            <span class="stat-label" data-i18n="statCerts">Certifications</span>
-        </div>
-        <div class="stat-item">
-            <span class="stat-number" data-count="5">0</span>
-            <span class="stat-label" data-i18n="statLanguages">Languages</span>
-        </div>
-        <div class="stat-item">
-            <span class="stat-number" data-count="2">0</span>
-            <span class="stat-label" data-i18n="statExperiences">Experiences</span>
-        </div>
-    </div>
-
-    <!-- About Me Section -->
-    <div class="about-section">
-        <span class="section-label" data-i18n="aboutLabel">// About Me</span>
-        <p data-i18n="aboutText">Cybersecurity student at EPITECH Nice, passionate about offensive security, network analysis, and building tools that make systems safer. Currently pursuing a BAC+5 Master of Science with a specialization in cybersecurity. Always looking for new challenges and opportunities to grow.</p>
-    </div>
-
-    <!-- Main Content -->
-    <main class="container" style="flex: 1;">
-        <div class="grid main-menu-grid">
-            <!-- Profile Card -->
-            <a href="candidate.html" class="card-link card-profile main-card-full">
-                <div class="card card-clickable fade-in">
-                    <span class="card-icon" data-i18n="mainprofile">[PROFILE]</span>
-                    <h2 class="card-title" data-i18n="profileCard">Candidate Profile</h2>
-                    <p class="card-text carousel-text">
-                        <span data-i18n="discoverMy">Discover my</span>
-                        <span class="carousel-wrapper">
-                            <span id="carousel-word" class="carousel-word"></span>
-                            <span class="carousel-cursor">_</span>
-                        </span>
-                    </p>
+    <main>
+        <!-- Hero -->
+        <section class="hero">
+            <div class="wrap hero-grid">
+                <div>
+                    <span class="eyebrow" data-i18n="home.eyebrow">Cybersécurité · DFIR · SecOps</span>
+                    <h1>Matéo Busalli</h1>
+                    <p class="lead" data-i18n="home.lead">Étudiant en informatique à Epitech, spécialité cybersécurité. Je développe des outils de sécurité — analyse SAST/DAST, détection, observabilité — et je mène des investigations OSINT documentées, dans un cadre strictement légal.</p>
+                    <div class="availability">
+                        <span class="pulse"></span>
+                        <span data-i18n="home.availability">Disponible pour un stage cybersécurité / forensic — 4 à 5 mois, à partir d'avril 2027</span>
+                    </div>
+                    <div class="hero-actions">
+                        <a href="projects.html" class="btn btn-primary" data-i18n="home.ctaProjects">Voir les projets</a>
+                        <a href="contact.html" class="btn btn-ghost" data-i18n="home.ctaContact">Me contacter</a>
+                    </div>
+                    <div class="hero-meta">
+                        <span>Montpellier, France</span>
+                        <a href="https://github.com/MateoBusalli" target="_blank" rel="noopener">github.com/MateoBusalli</a>
+                        <a href="https://www.linkedin.com/in/mateo-busalli" target="_blank" rel="noopener">linkedin.com/in/mateo-busalli</a>
+                    </div>
                 </div>
-            </a>
-
-            <!-- Investigations Card -->
-            <a href="investigations.html" class="card-link card-profile">
-                <div class="card card-clickable fade-in">
-                    <span class="card-icon" data-i18n="maininvestigations">[INVESTIGATIONS]</span>
-                    <h2 class="card-title" data-i18n="investigationsCard">Investigations</h2>
-                    <p class="card-text" data-i18n="investigationsDesc">Digital Forensics & Incident Response case files</p>
+                <div>
+                    <img src="./images/portrait.webp" alt="Portrait de Matéo Busalli" class="portrait" width="640" height="602">
                 </div>
-            </a>
-
-            <!-- Contact Card -->
-            <a href="contact.html" class="card-link card-contact">
-                <div class="card card-clickable fade-in">
-                    <span class="card-icon" data-i18n="maincontact">[CONTACT]</span>
-                    <h2 class="card-title" data-i18n="contactCard">Contact</h2>
-                    <p class="card-text" data-i18n="contactDesc">Get in touch for job opportunities</p>
-                </div>
-            </a>
-
-            <!-- Demos Card -->
-            <a href="projects.html" class="card-link card-profile">
-                <div class="card card-clickable fade-in">
-                    <span class="card-icon" data-i18n="maindemos">[DEMOS]</span>
-                    <h2 class="card-title" data-i18n="demosCard">Project Demos</h2>
-                    <p class="card-text" data-i18n="demosDesc">Interactive demos and technical showcases</p>
-                </div>
-            </a>
-
-            <!-- HR Card -->
-            <a href="hr.html" class="card-link card-profile">
-                <div class="card card-clickable fade-in">
-                    <span class="card-icon" data-i18n="mainhr">[RH]</span>
-                    <h2 class="card-title" data-i18n="hrCard">Recruiter Page</h2>
-                    <p class="card-text" data-i18n="hrDesc">Dedicated space for HR and recruiters</p>
-                </div>
-            </a>
-        </div>
-
-        <!-- Tech Stack Section -->
-        <div class="tech-section">
-            <span class="section-label" data-i18n="techLabel">// Tech Stack</span>
-            <div class="tech-tags">
-                <span class="tech-tag">Python</span>
-                <span class="tech-tag">SQL</span>
-                <span class="tech-tag">HTML</span>
-                <span class="tech-tag">CSS</span>
-                <span class="tech-tag">JavaScript</span>
-                <span class="tech-tag">Linux</span>
-                <span class="tech-tag">Git</span>
-                <span class="tech-tag">Bash</span>
-                <span class="tech-tag">Networking</span>
-                <span class="tech-tag">Cybersecurity</span>
             </div>
-        </div>
+        </section>
+
+        <!-- Expérience -->
+        <section class="section">
+            <div class="wrap">
+                <div class="section-head reveal">
+                    <span class="eyebrow" data-i18n="home.expEyebrow">Parcours</span>
+                    <h2 data-i18n="home.expTitle">Expérience</h2>
+                </div>
+                <div class="timeline">
+                    <article class="timeline-item reveal">
+                        <div class="timeline-head">
+                            <h3 data-i18n="exp.septeo.role">Développeur SecOps — stage</h3>
+                            <span class="timeline-org">SEPTEO · Sophia Antipolis <span data-i18n="exp.septeo.remote">(à distance)</span></span>
+                            <span class="timeline-date" data-i18n="exp.septeo.date">juin – juillet 2026</span>
+                        </div>
+                        <ul>
+                            <li data-i18n="exp.septeo.b1">Développement full stack, seul et de bout en bout, d'un outil d'analyse SAST et DAST agentique.</li>
+                            <li data-i18n="exp.septeo.b2">IA utilisée comme juge pour écarter les faux positifs.</li>
+                            <li data-i18n="exp.septeo.b3">Rapport à deux niveaux de lecture : synthèse accessible aux non-initiés et volet spécialiste avec corrections à apporter.</li>
+                            <li data-i18n="exp.septeo.b4">Chaîne de traçabilité et d'intégrité : hachage du rapport et du code analysé — le code n'est jamais exécuté ni modifié, uniquement copié.</li>
+                        </ul>
+                        <div class="tags">
+                            <span class="tag">SAST</span>
+                            <span class="tag">DAST</span>
+                            <span class="tag">DevSecOps</span>
+                            <span class="tag">IA</span>
+                        </div>
+                    </article>
+
+                    <article class="timeline-item reveal">
+                        <div class="timeline-head">
+                            <h3 data-i18n="exp.aer.role">Assistant pédagogique (AER) — bénévolat</h3>
+                            <span class="timeline-org">Epitech Montpellier</span>
+                            <span class="timeline-date" data-i18n="exp.aer.date">sept. – oct. 2026</span>
+                        </div>
+                        <ul>
+                            <li data-i18n="exp.aer.b1">Encadrement d'une piscine — session intensive de programmation en C.</li>
+                            <li data-i18n="exp.aer.b2">Accompagnement méthodologique : aider les étudiants à comprendre où chercher, sans donner les réponses.</li>
+                            <li data-i18n="exp.aer.b3">Sensibilisation à la sécurité des postes laissés déverrouillés.</li>
+                        </ul>
+                        <div class="tags">
+                            <span class="tag">C</span>
+                            <span class="tag" data-i18n="exp.aer.tag1">Pédagogie</span>
+                            <span class="tag" data-i18n="exp.aer.tag2">Sensibilisation sécurité</span>
+                        </div>
+                    </article>
+
+                    <article class="timeline-item reveal">
+                        <div class="timeline-head">
+                            <h3 data-i18n="exp.hosp.role">Technicien informatique — CDD</h3>
+                            <span class="timeline-org">Septeo Hospitality (ex-Sequoiasoft) · Sophia Antipolis</span>
+                            <span class="timeline-date" data-i18n="exp.hosp.date">juillet – août 2023</span>
+                        </div>
+                        <ul>
+                            <li data-i18n="exp.hosp.b1">Équipe infrastructure : maintenance du parc, support et interventions sur site.</li>
+                            <li data-i18n="exp.hosp.b2">Migration Microsoft Azure (SSO) de l'ensemble des postes Windows.</li>
+                            <li data-i18n="exp.hosp.b3">Formation en cybersécurité auprès d'un membre expérimenté de l'équipe cyber du groupe Septeo.</li>
+                        </ul>
+                        <div class="tags">
+                            <span class="tag">Azure SSO</span>
+                            <span class="tag">Windows</span>
+                            <span class="tag">Support</span>
+                        </div>
+                    </article>
+
+                    <article class="timeline-item reveal">
+                        <div class="timeline-head">
+                            <h3 data-i18n="exp.quali.role">Assistant contrôleur technique BTP — stage</h3>
+                            <span class="timeline-org">Qualiconsult · Valbonne</span>
+                            <span class="timeline-date" data-i18n="exp.quali.date">février 2022</span>
+                        </div>
+                        <ul>
+                            <li data-i18n="exp.quali.b1">Contrôle du respect des normes sur chantiers, inspection de plans et rédaction de comptes rendus.</li>
+                            <li data-i18n="exp.quali.b2">Réunions avec architectes, chefs de chantier et autres intervenants.</li>
+                        </ul>
+                    </article>
+                </div>
+            </div>
+        </section>
+
+        <!-- Projets sélectionnés -->
+        <section class="section">
+            <div class="wrap">
+                <div class="section-head reveal">
+                    <span class="eyebrow" data-i18n="home.projEyebrow">Sélection</span>
+                    <h2 data-i18n="home.projTitle">Projets marquants</h2>
+                </div>
+                <div class="cards">
+                    <a href="projects.html" class="card reveal">
+                        <div class="card-top">
+                            <h3 data-i18n="proj.sast.title">Analyseur SAST / DAST agentique</h3>
+                            <span class="card-context" data-i18n="proj.sast.ctx">SEPTEO · 2026</span>
+                        </div>
+                        <p data-i18n="proj.sast.desc">Outil d'analyse de sécurité développé de A à Z en stage : IA en juge des faux positifs, rapport à deux niveaux de lecture, intégrité garantie par hachage du code et du rapport.</p>
+                        <div class="tags">
+                            <span class="tag">SAST</span>
+                            <span class="tag">DAST</span>
+                            <span class="tag">IA</span>
+                        </div>
+                        <span class="card-cta" data-i18n="common.readMore">En savoir plus →</span>
+                    </a>
+
+                    <a href="projects.html" class="card reveal">
+                        <div class="card-top">
+                            <h3>Sentinel X</h3>
+                            <span class="card-context" data-i18n="proj.sentinel.ctx">Epitech · équipe de 3</span>
+                        </div>
+                        <p data-i18n="proj.sentinel.desc">Plateforme d'observabilité et de détection d'incidents reposant sur Wazuh, Prometheus et Grafana.</p>
+                        <div class="tags">
+                            <span class="tag">Wazuh</span>
+                            <span class="tag">Prometheus</span>
+                            <span class="tag">Grafana</span>
+                        </div>
+                        <span class="card-cta" data-i18n="common.readMore">En savoir plus →</span>
+                    </a>
+
+                    <a href="investigations/epitech-leak-jan2026.html" class="card reveal">
+                        <div class="card-top">
+                            <h3 data-i18n="proj.leak.title">Fuite de données Epitech</h3>
+                            <span class="card-context" data-i18n="proj.leak.ctx">Investigation · janv. 2026</span>
+                        </div>
+                        <p data-i18n="proj.leak.desc">Analyse OSINT d'une fuite publiée sur Breachforums : vecteur Azure AD / Graph API, hypothèses techniques et plan de remédiation.</p>
+                        <div class="tags">
+                            <span class="tag">OSINT</span>
+                            <span class="tag">DFIR</span>
+                            <span class="tag">Azure AD</span>
+                        </div>
+                        <span class="card-cta" data-i18n="common.readCase">Lire l'analyse →</span>
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <!-- Compétences -->
+        <section class="section">
+            <div class="wrap">
+                <div class="section-head reveal">
+                    <span class="eyebrow">Stack</span>
+                    <h2 data-i18n="home.skillsTitle">Compétences</h2>
+                </div>
+                <div class="skills-grid">
+                    <div class="skill-block reveal">
+                        <h3 data-i18n="skills.security">Sécurité</h3>
+                        <div class="tags">
+                            <span class="tag">SAST</span>
+                            <span class="tag">DAST</span>
+                            <span class="tag">DevSecOps</span>
+                            <span class="tag">Wazuh</span>
+                            <span class="tag">Prometheus</span>
+                            <span class="tag">Grafana</span>
+                            <span class="tag">Kali Linux</span>
+                            <span class="tag">OSINT</span>
+                            <span class="tag" data-i18n="skills.forensicTag">Forensic (bases)</span>
+                        </div>
+                    </div>
+                    <div class="skill-block reveal">
+                        <h3 data-i18n="skills.dev">Développement</h3>
+                        <div class="tags">
+                            <span class="tag">C</span>
+                            <span class="tag">Python</span>
+                            <span class="tag">Java</span>
+                            <span class="tag">SQL</span>
+                            <span class="tag">JavaScript</span>
+                            <span class="tag">HTML / CSS</span>
+                        </div>
+                    </div>
+                    <div class="skill-block reveal">
+                        <h3 data-i18n="skills.systems">Systèmes &amp; outils</h3>
+                        <div class="tags">
+                            <span class="tag">Linux</span>
+                            <span class="tag">Windows</span>
+                            <span class="tag">Android</span>
+                            <span class="tag">Azure (SSO)</span>
+                            <span class="tag">Git</span>
+                        </div>
+                    </div>
+                    <div class="skill-block reveal">
+                        <h3 data-i18n="skills.languages">Langues</h3>
+                        <div class="tags">
+                            <span class="tag" data-i18n="skills.french">Français (natif)</span>
+                            <span class="tag" data-i18n="skills.english">Anglais — TEPITECH 885/990</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Formation -->
+        <section class="section">
+            <div class="wrap">
+                <div class="section-head reveal">
+                    <span class="eyebrow" data-i18n="home.eduEyebrow">Formation</span>
+                    <h2 data-i18n="home.eduTitle">Formation &amp; certifications</h2>
+                </div>
+                <div class="edu-list">
+                    <div class="edu-item reveal">
+                        <h3 data-i18n="edu.epitech.title">Bachelor Informatique — Epitech</h3>
+                        <span class="edu-detail" data-i18n="edu.epitech.detail">Spécialité cybersécurité · 2ᵉ année à Montpellier (1ʳᵉ année à Nice)</span>
+                        <span class="timeline-date" data-i18n="edu.epitech.date">depuis 2025</span>
+                    </div>
+                    <div class="edu-item reveal">
+                        <h3 data-i18n="edu.bac.title">Baccalauréat général, mention bien</h3>
+                        <span class="edu-detail" data-i18n="edu.bac.detail">Lycée Fénelon, Grasse · spécialités NSI &amp; AMC (anglais)</span>
+                        <span class="timeline-date">2025</span>
+                    </div>
+                </div>
+                <div class="cert-row reveal">
+                    <img src="./images/secnumacademie.png" alt="SecNumAcadémie — ANSSI">
+                    <img src="./images/pix.png" alt="PIX">
+                    <img src="./images/logo-cefr.png" alt="CEFR English">
+                </div>
+            </div>
+        </section>
+
+        <!-- CTA -->
+        <section class="section">
+            <div class="wrap">
+                <div class="cta-band reveal">
+                    <div>
+                        <h2 data-i18n="home.ctaBandTitle">Un stage, un projet, une question ?</h2>
+                        <p data-i18n="home.ctaBandText">Je recherche un stage en cybersécurité ou en forensic, de 4 à 5 mois, à partir d'avril 2027. N'hésitez pas à me contacter.</p>
+                    </div>
+                    <div class="hero-actions" style="margin-top: 0;">
+                        <a href="contact.html" class="btn btn-primary" data-i18n="home.ctaContact">Me contacter</a>
+                        <a href="cv.html" class="btn btn-ghost" data-i18n="home.ctaCV">Consulter le CV</a>
+                    </div>
+                </div>
+            </div>
+        </section>
     </main>
 
-    <!-- Footer -->
-    <footer class="footer">
-        <div class="footer-content">
-            <span class="footer-prompt">mateo@portfolio:~$&nbsp;</span>
-            <span class="footer-item"><span class="footer-key" data-i18n="footerStatus">STATUS</span>: <span class="footer-val" data-i18n="footerStatusVal">OPEN TO WORK</span></span>
-            <span class="footer-sep">//</span>
-            <span class="footer-item"><span class="footer-key" data-i18n="footerLocation">LOCATION</span>: <span class="footer-val">NICE, FRANCE</span></span>
-            <span class="footer-sep">//</span>
-            <span class="footer-item"><span class="footer-key" data-i18n="footerYear">YEAR</span>: <span class="footer-val">2026</span></span>
-            <span class="footer-cursor">_</span>
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <span data-i18n="footer.copy">© 2026 Matéo Busalli — Montpellier, France</span>
+            <div class="footer-links">
+                <a href="https://github.com/MateoBusalli" target="_blank" rel="noopener">GitHub</a>
+                <a href="https://www.linkedin.com/in/mateo-busalli" target="_blank" rel="noopener">LinkedIn</a>
+                <a href="mailto:mateo.busalli@epitech.eu">Email</a>
+            </div>
         </div>
     </footer>
 
-    <script>
-        // Typewriter effect
-        const text = "MATÉO BUSALLI";
-        const element = document.getElementById('typewriter-text');
-        element.style.color = '#ffffff';
-        let index = 0;
-
-        function typeWriter() {
-            if (index < text.length) {
-                element.textContent += text.charAt(index);
-                index++;
-                setTimeout(typeWriter, 150);
-            } else {
-                // Add blinking cursor after typing
-                const cursor = document.createElement('span');
-                cursor.className = 'cursor';
-                cursor.innerHTML = '&nbsp;';
-                element.appendChild(cursor);
-            }
-        }
-
-        // Carousel for profile card
-        const carouselWords = {
-            en: ['Education', 'Skills', 'Experiences', 'Projects', 'Certifications'],
-            fr: ['Formations', 'Compétences', 'Expériences', 'Projets', 'Certifications']
-        };
-
-        function startCarousel() {
-            const wordEl = document.getElementById('carousel-word');
-            if (!wordEl) return;
-            let wordIndex = 0;
-            let charIndex = 0;
-            let isDeleting = false;
-            const typingSpeed = 100;
-            const deletingSpeed = 60;
-            const pauseTime = 1800;
-
-            function getWords() {
-                const lang = (typeof i18n !== 'undefined') ? i18n.getCurrentLang() : 'en';
-                return carouselWords[lang] || carouselWords.en;
-            }
-
-            function tick() {
-                const words = getWords();
-                const currentWord = words[wordIndex % words.length];
-
-                if (!isDeleting) {
-                    wordEl.textContent = currentWord.substring(0, charIndex + 1);
-                    charIndex++;
-                    if (charIndex === currentWord.length) {
-                        isDeleting = true;
-                        setTimeout(tick, pauseTime);
-                        return;
-                    }
-                    setTimeout(tick, typingSpeed);
-                } else {
-                    wordEl.textContent = currentWord.substring(0, charIndex - 1);
-                    charIndex--;
-                    if (charIndex === 0) {
-                        isDeleting = false;
-                        wordIndex = (wordIndex + 1) % words.length;
-                    }
-                    setTimeout(tick, deletingSpeed);
-                }
-            }
-
-            tick();
-        }
-
-        // Start typing after page load
-        window.addEventListener('load', () => {
-            setTimeout(typeWriter, 500);
-            setTimeout(startCarousel, 800);
-            initMatrix();
-            animateStats();
-            animateTechTags();
-        });
-
-        // Matrix rain effect
-        function initMatrix() {
-            const canvas = document.getElementById('matrix-canvas');
-            if (!canvas) return;
-            const ctx = canvas.getContext('2d');
-
-            function resize() {
-                canvas.width = canvas.parentElement.offsetWidth;
-                canvas.height = canvas.parentElement.offsetHeight;
-            }
-            resize();
-            window.addEventListener('resize', resize);
-
-            const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@#$%^&*(){}[]|;:<>?/~';
-            const fontSize = 14;
-            const columns = Math.floor(canvas.width / fontSize);
-            const drops = Array(columns).fill(1);
-
-            function draw() {
-                const isLight = document.body.classList.contains('light-mode');
-                ctx.fillStyle = isLight ? 'rgba(245, 245, 245, 0.1)' : 'rgba(10, 10, 10, 0.1)';
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-                ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim();
-                ctx.font = fontSize + 'px monospace';
-
-                for (let i = 0; i < drops.length; i++) {
-                    const text = chars.charAt(Math.floor(Math.random() * chars.length));
-                    ctx.fillText(text, i * fontSize, drops[i] * fontSize);
-                    if (drops[i] * fontSize > canvas.height && Math.random() > 0.975) {
-                        drops[i] = 0;
-                    }
-                    drops[i]++;
-                }
-            }
-            setInterval(draw, 80);
-        }
-
-        // Stat counter animation
-        function animateStats() {
-            const statNumbers = document.querySelectorAll('.stat-number[data-count]');
-            const observer = new IntersectionObserver(entries => {
-                entries.forEach(entry => {
-                    if (entry.isIntersecting) {
-                        const el = entry.target;
-                        const target = parseInt(el.getAttribute('data-count'));
-                        let current = 0;
-                        const increment = Math.ceil(target / 30);
-                        const timer = setInterval(() => {
-                            current += increment;
-                            if (current >= target) {
-                                current = target;
-                                clearInterval(timer);
-                            }
-                            el.textContent = current;
-                        }, 50);
-                        observer.unobserve(el);
-                    }
-                });
-            }, { threshold: 0.5 });
-            statNumbers.forEach(el => observer.observe(el));
-        }
-
-        // Tech tag stagger animation
-        function animateTechTags() {
-            const tags = document.querySelectorAll('.tech-tag');
-            tags.forEach((tag, i) => {
-                setTimeout(() => {
-                    tag.classList.add('animate');
-                }, i * 150);
-            });
-        }
-    </script>
     <script src="./js/i18n.js"></script>
-    <script src="./js/burger.js"></script>
-    <script src="./js/chat.js"></script>
+    <script src="./js/main.js"></script>
 </body>
 </html>

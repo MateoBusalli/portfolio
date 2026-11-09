@@ -1,21 +1,27 @@
-## My Portfolio
+# Portfolio — Matéo Busalli
 
-### Availability
-My portfolio is available at [https://intelith.com/](https://intelith.com/) or [https://intelith.fr/](https://intelith.fr/). This is a custom domain that I own.
+Portfolio personnel présentant mon parcours en cybersécurité : expériences, projets, investigations OSINT/DFIR et CV.
 
-### Description
-This portfolio serves as a comprehensive overview of my professional background. It showcases my projects, skills, and experience in the field of technology and software development. A functionnal contact form is also available to facilitate communication (using third party Formspree).
+### Accès
+En ligne sur [intelith.com](https://intelith.com/) et [intelith.fr](https://intelith.fr/) (domaine personnel).
 
-### Technologies Used
-- HTML5
-- CSS3
-- JavaScript
-- Formspree (for contact form functionality)
+### Pages
+- `index.html` — accueil : présentation, expérience, projets marquants, compétences, formation
+- `projects.html` — projets détaillés (sécurité, développement & data, hackathons)
+- `investigations.html` — investigations, avec l'étude de cas `investigations/epitech-leak-jan2026.html`
+- `cv.html` — CV consultable et téléchargeable
+- `contact.html` — formulaire de contact (Formspree)
 
-### Features
-- Responsive design for optimal viewing on various devices
-- Interactive project showcase
-- Contact form for inquiries and networking opportunities
+### Stack
+- HTML5 / CSS3 (design system maison, un seul `css/main.css`)
+- JavaScript vanilla : `js/main.js` (navigation, reveal au scroll) et `js/i18n.js` (bilingue FR/EN)
+- Formspree pour le formulaire de contact
+- Polices Inter & JetBrains Mono (Google Fonts)
 
-### Author
-- **Matéo Busalli**
+### Caractéristiques
+- Responsive, bilingue français / anglais
+- Sobre, sans dépendance de framework
+- Respect de `prefers-reduced-motion`
+
+### Auteur
+**Matéo Busalli**

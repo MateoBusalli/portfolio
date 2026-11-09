@@ -1,428 +1,341 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fr">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Matéo Busalli - DFIR Case: Epitech Data Leak January 2026">
-    <title>Case: Epitech Leak - Jan 2026</title>
-    <link rel="stylesheet" href="../css/main.css">
-    <link rel="stylesheet" href="../css/investigations.css">
+    <meta name="description" content="Analyse DFIR / OSINT de la fuite de données Epitech de janvier 2026 — vecteur Azure AD, hypothèses et plan de remédiation.">
+    <title data-i18n="case.title">Cas : fuite Epitech — janv. 2026</title>
     <link rel="icon" href="../images/favicon.svg" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../css/main.css">
 </head>
 <body>
-<script>if(localStorage.getItem('theme')==='light')document.body.classList.add('light-mode');</script>
 
-    <!-- Scanline overlay -->
-    <div class="scanline-overlay"></div>
-
-    <header class="header">
-        <div class="header-content">
-            <a href="../index.html" class="logo"><span>Intelligence Notice</span></a>
-            <button class="burger" id="burger-btn" aria-label="Menu" aria-expanded="false" aria-controls="nav-menu">
-                <span class="burger-bar"></span>
-                <span class="burger-bar"></span>
-                <span class="burger-bar"></span>
+    <header class="site-header">
+        <div class="header-inner">
+            <a href="../index.html" class="brand">Matéo Busalli<span class="brand-dot">.</span></a>
+            <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
+                <span></span><span></span><span></span>
             </button>
-            <nav class="nav" id="nav-menu">
-                <a href="../index.html" data-i18n="home">Home</a>
-                <a href="../candidate.html" data-i18n="profile">Profile</a>
-                <a href="../investigations.html" data-i18n="investigations" class="nav-active">Investigations</a>
-                <a href="../contact.html" data-i18n="contact">Contact</a>
-                <button id="lang-toggle" class="lang-toggle" onclick="i18n.toggleLanguage()">FR</button>
-                <button id="theme-toggle" class="lang-toggle" onclick="theme.toggle()">[LIGHT]</button>
+            <nav class="site-nav" id="site-nav">
+                <a href="../index.html" data-i18n="nav.home">Accueil</a>
+                <a href="../projects.html" data-i18n="nav.projects">Projets</a>
+                <a href="../investigations.html" class="active" data-i18n="nav.investigations">Investigations</a>
+                <a href="../cv.html" data-i18n="nav.cv">CV</a>
+                <a href="../contact.html" data-i18n="nav.contact">Contact</a>
+                <button class="lang-btn" id="lang-btn" aria-label="Changer de langue">EN</button>
             </nav>
         </div>
     </header>
 
-    <!-- Breadcrumb -->
-    <div class="case-breadcrumb">
-        <a href="../investigations.html" class="breadcrumb-back">← <span data-i18n="investigations">Investigations</span></a>
-        <span class="breadcrumb-sep">/</span>
-        <span class="breadcrumb-current">jan-2026-epitech-leak-analysis/</span>
-    </div>
+    <main>
+        <div class="wrap">
+            <nav class="breadcrumb">
+                <a href="../investigations.html" data-i18n="nav.investigations">Investigations</a> / jan-2026-epitech-leak-analysis
+            </nav>
 
-    <!-- Case Hero -->
-    <section class="case-page-hero">
-        <div class="case-page-hero-content">
-            <div class="dfir-badge">[CASE FILE]</div>
-            <h1 class="dfir-title" style="color:#ffffff;" data-i18n="caseNameVal">Epitech Data Leak  January 2026</h1>
-            <div class="dfir-status-bar">
-                <span class="status-dot active"></span>
-                <span>2026-01-22 18:16 UTC+1</span>
-                <span class="status-sep">|</span>
-                <span class="folder-status status-closed" data-i18n="caseStatusClosed">ANALYSIS COMPLETE</span>
-                <span class="status-sep">|</span>
-                <span>ACADEMIC RESEARCH</span>
+            <section class="page-head">
+                <span class="eyebrow">Case file · DFIR</span>
+                <h1 data-i18n="case.h1">Fuite de données Epitech — janvier 2026</h1>
+                <p class="lead" data-i18n="case.lead">Analyse OSINT d'une fuite de données publiée publiquement, reconstituant le vecteur d'attaque probable et proposant un plan de réponse. Aucune donnée réelle n'est reproduite ici.</p>
+                <div class="hero-actions" style="margin-top: 1.4rem;">
+                    <span class="badge badge-ok" data-i18n="inv.statusDone">Analyse terminée</span>
+                    <span class="badge" data-i18n="inv.academic">Recherche académique</span>
+                    <span class="badge badge-accent">2026-01-22</span>
+                </div>
+            </section>
+
+            <div class="note">
+                <span>⚠</span>
+                <p data-i18n="inv.disclaimer">Toutes les investigations sont menées dans le cadre strict du droit français et des pratiques OSINT éthiques. Aucun accès non autorisé ni technique d'exploitation n'est employé. Ce travail est réalisé à des fins de recherche académique et de sécurité défensive.</p>
             </div>
-        </div>
-    </section>
 
-    <!-- Legal Disclaimer -->
-    <div class="legal-banner">
-        <span class="legal-icon">[!]</span>
-        <p data-i18n="legalDisclaimer">All investigations are conducted within the strict legal framework of French law and ethical OSINT practices. No unauthorized access or exploitation techniques are used. This work is performed for academic research and defensive security purposes only.</p>
-    </div>
+            <!-- Synthèse -->
+            <section class="case-section">
+                <h2><span class="num">01</span> <span data-i18n="case.summaryTitle">Synthèse du dossier</span></h2>
+                <dl class="meta-grid" style="margin-top: 0; padding-top: 0; border-top: none;">
+                    <div>
+                        <dt data-i18n="inv.metaPlatform">Plateforme</dt>
+                        <dd>Breachforums</dd>
+                    </div>
+                    <div>
+                        <dt data-i18n="case.actor">Acteur de la menace</dt>
+                        <dd>telaviv</dd>
+                    </div>
+                    <div>
+                        <dt data-i18n="inv.metaVolume">Volume</dt>
+                        <dd>5,4 Mo</dd>
+                    </div>
+                    <div>
+                        <dt data-i18n="case.exposure">Exposition</dt>
+                        <dd>1 422 vues · 28 réponses</dd>
+                    </div>
+                    <div>
+                        <dt data-i18n="case.recurrence">Récurrence</dt>
+                        <dd data-i18n="case.recurrenceVal">31 incidents similaires du même acteur</dd>
+                    </div>
+                    <div>
+                        <dt data-i18n="case.compromised">Données compromises</dt>
+                        <dd data-i18n="case.compromisedVal">Nom, prénom, téléphone, e-mail</dd>
+                    </div>
+                </dl>
+            </section>
 
-    <!-- Case Content -->
-    <section class="container case-page-content">
-        <div class="file-system">
+            <!-- Vecteur d'attaque -->
+            <section class="case-section">
+                <h2><span class="num">02</span> <span data-i18n="case.vectorTitle">Vecteur d'attaque</span></h2>
+                <div class="flow">
+                    <div class="flow-step reveal">
+                        <h3 data-i18n="case.flow.target">Cible</h3>
+                        <p>Azure AD B2B</p>
+                        <span class="mono-sub">epitechfr.onmicrosoft.com</span>
+                    </div>
+                    <div class="flow-step reveal">
+                        <h3 data-i18n="case.flow.method">Méthode</h3>
+                        <p>Microsoft Graph API</p>
+                        <span class="mono-sub" data-i18n="case.flow.methodSub">Abus d'API / vol de token</span>
+                    </div>
+                    <div class="flow-step reveal">
+                        <h3 data-i18n="case.flow.extraction">Extraction</h3>
+                        <p data-i18n="case.flow.extractionVal">Export JSON automatisé</p>
+                        <span class="mono-sub">Directory.Read.All</span>
+                    </div>
+                    <div class="flow-step reveal">
+                        <h3 data-i18n="case.flow.exfil">Exfiltration</h3>
+                        <p>Breachforums</p>
+                        <span class="mono-sub">5,4 Mo · 1 422 vues</span>
+                    </div>
+                </div>
+            </section>
 
-        <!-- Case Summary Terminal -->
-        <div class="case-terminal">
-            <div class="terminal-bar">
-                <div class="terminal-dots">
-                    <span class="dot red"></span>
-                    <span class="dot yellow"></span>
-                    <span class="dot green"></span>
-                </div>
-                <span class="terminal-title">case-summary.sh</span>
-            </div>
-            <div class="terminal-body">
-                <div class="term-line">
-                    <span class="term-prompt">$</span>
-                    <span class="term-cmd">./analyze --case epitech-leak-jan2026</span>
-                </div>
-                <div class="term-output">
-                    <div class="term-line delay-1"><span class="term-info">[INFO]</span> <span data-i18n="caseLoading">Loading case file...</span></div>
-                    <div class="term-line delay-2"><span class="term-ok">[OK]</span> <span data-i18n="caseLoaded">Case loaded successfully</span></div>
-                    <div class="term-line delay-3"><span class="term-separator">═══════════════════════════════════════════</span></div>
-                    <div class="term-line delay-4"><span class="term-label" data-i18n="caseName">CASE:</span> <span data-i18n="caseNameVal">Epitech Data Leak  January 2026</span></div>
-                    <div class="term-line delay-5"><span class="term-label" data-i18n="caseDate">DATE:</span> 2026-01-22 18:16 UTC+1</div>
-                    <div class="term-line delay-6"><span class="term-label" data-i18n="casePlatform">PLATFORM:</span> Breachforums</div>
-                    <div class="term-line delay-7"><span class="term-label" data-i18n="caseActor">THREAT ACTOR:</span> telaviv</div>
-                    <div class="term-line delay-8"><span class="term-label" data-i18n="caseVolume">DATA VOLUME:</span> 5.4 MB</div>
-                    <div class="term-line delay-9"><span class="term-label" data-i18n="caseExposure">EXPOSURE:</span> 1422 views | 28 replies</div>
-                    <div class="term-line delay-10"><span class="term-label" data-i18n="caseRecurrence">RECURRENCE:</span> <span data-i18n="caseRecurrenceVal">31 similar incidents from same actor</span></div>
-                    <div class="term-line delay-11"><span class="term-separator">═══════════════════════════════════════════</span></div>
-                    <div class="term-line delay-12"><span class="term-warn">[!]</span> <span data-i18n="caseCompromised">Compromised data: Name, Surname, Phone, Email</span></div>
-                </div>
-            </div>
-        </div>
+            <!-- Analyse technique -->
+            <section class="case-section">
+                <h2><span class="num">03</span> <span data-i18n="case.techTitle">Analyse technique</span></h2>
 
-        <!-- Attack Vector Analysis -->
-        <div class="analysis-section">
-            <h3 class="analysis-title">
-                <span class="title-icon">[>>]</span>
-                <span data-i18n="attackVector">Attack Vector Analysis</span>
-            </h3>
-            <div class="attack-flow">
-                <div class="flow-node" data-delay="0">
-                    <div class="node-label" data-i18n="flowTarget">Target</div>
-                    <div class="node-detail">Azure AD B2B</div>
-                    <div class="node-sub">epitechfr.onmicrosoft.com</div>
-                </div>
-                <div class="flow-arrow">→</div>
-                <div class="flow-node" data-delay="1">
-                    <div class="node-label" data-i18n="flowMethod">Method</div>
-                    <div class="node-detail">Microsoft Graph API</div>
-                    <div class="node-sub" data-i18n="flowAbuse">API Abuse / Token Theft</div>
-                </div>
-                <div class="flow-arrow">→</div>
-                <div class="flow-node" data-delay="2">
-                    <div class="node-label" data-i18n="flowExtraction">Extraction</div>
-                    <div class="node-detail" data-i18n="flowAutoExport">Automated JSON Export</div>
-                    <div class="node-sub">Directory.Read.All</div>
-                </div>
-                <div class="flow-arrow">→</div>
-                <div class="flow-node" data-delay="3">
-                    <div class="node-label" data-i18n="flowExfil">Exfiltration</div>
-                    <div class="node-detail">Breachforums</div>
-                    <div class="node-sub">5.4 MB  1422 views</div>
-                </div>
-            </div>
-        </div>
+                <div class="codeblock reveal">
+                    <div class="codeblock-bar">
+                        <span>sample_data.json</span>
+                        <span data-i18n="case.evidence">Échantillon anonymisé</span>
+                    </div>
+                    <pre><span class="c-comment">// Échantillon anonymisé — motif de compte invité B2B</span>
+<span class="c-key">{</span>
+    <span class="c-key">"email"</span>: <span class="c-string">"alice.martin_example.fr<span class="c-mark">#EXT#</span>@demo.onmicrosoft.com"</span>,
+    <span class="c-key">"nom"</span>:   <span class="c-string">"Alice Martin"</span>,
+    <span class="c-key">"phone"</span>: <span class="c-string">"+33 6 12 34 56 78"</span>
+<span class="c-key">}</span>
 
-        <!-- Technical Deep Dive -->
-        <div class="analysis-section">
-            <h3 class="analysis-title">
-                <span class="title-icon">[&&]</span>
-                <span data-i18n="techAnalysis">Technical Analysis</span>
-            </h3>
-
-            <!-- Evidence: JSON Sample -->
-            <div class="evidence-block">
-                <div class="evidence-header">
-                    <span class="evidence-tag" data-i18n="evidenceTag">EVIDENCE</span>
-                    <span class="evidence-id">#EXT# Pattern  Guest Account Sample</span>
+<span class="c-comment">// Indicateur clé : le suffixe #EXT# = invité Azure AD B2B</span>
+<span class="c-comment">// Tenant hôte  : epitechfr.onmicrosoft.com</span>
+<span class="c-comment">// Domaine source : @iseg.fr (partenaire externe)</span></pre>
                 </div>
-                <div class="evidence-terminal">
-                    <div class="terminal-bar">
-                        <div class="terminal-dots">
-                            <span class="dot red"></span>
-                            <span class="dot yellow"></span>
-                            <span class="dot green"></span>
+
+                <div class="ind-grid">
+                    <div class="ind-card reveal">
+                        <h3 data-i18n="case.ind.scopes">Scopes d'API suspectés</h3>
+                        <ul>
+                            <li><code>Directory.Read.All</code></li>
+                            <li><code>User.Read.All</code></li>
+                            <li><code>Contacts.Read</code></li>
+                        </ul>
+                    </div>
+                    <div class="ind-card reveal">
+                        <h3 data-i18n="case.ind.tools">Outillage possible</h3>
+                        <ul>
+                            <li>Connect-MgGraph (PowerShell)</li>
+                            <li>Graph Explorer</li>
+                            <li data-i18n="case.ind.customScript">Script REST sur-mesure</li>
+                        </ul>
+                    </div>
+                    <div class="ind-card reveal">
+                        <h3 data-i18n="case.ind.forensic">Indicateurs forensiques</h3>
+                        <ul>
+                            <li data-i18n="case.ind.homogeneous">Format JSON homogène</li>
+                            <li data-i18n="case.ind.extPattern">Motif #EXT# (invités Azure AD)</li>
+                            <li data-i18n="case.ind.noErrors">Aucune erreur de parsing (automatisé)</li>
+                        </ul>
+                    </div>
+                    <div class="ind-card reveal">
+                        <h3 data-i18n="case.ind.sophistication">Niveau de sophistication</h3>
+                        <p style="font-size: 0.87rem; color: var(--text-muted);" data-i18n="case.ind.sophisticationVal">Moyen — extraction automatisée propre, loin d'un scraping brut.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Hypothèses -->
+            <section class="case-section">
+                <h2><span class="num">04</span> <span data-i18n="case.hypTitle">Hypothèses d'attaque</span></h2>
+                <div class="hyp-list">
+                    <div class="hyp reveal">
+                        <span class="hyp-num">H1</span>
+                        <div class="hyp-body">
+                            <h3 data-i18n="case.h1.title">Application OAuth malveillante</h3>
+                            <p data-i18n="case.h1.desc">Application non légitime bénéficiant d'un consentement administrateur ou utilisateur, accordant des droits de lecture excessifs sur l'annuaire.</p>
                         </div>
-                        <span class="terminal-title">sample_data.json</span>
+                        <span class="badge badge-warn" data-i18n="case.confHigh">Élevée</span>
                     </div>
-                    <pre class="evidence-code"><span class="code-comment">// Anonymized sample  B2B Guest Account pattern</span>
-<span class="json-bracket">{</span>
-    <span class="json-key">"email"</span>: <span class="json-string">"alice.Martin_example.fr<span class="highlight-ext">#EXT#</span>@demo.onmicrosoft.com"</span>,
-    <span class="json-key">"nom"</span>: <span class="json-string">"Alice Martin"</span>,
-    <span class="json-key">"phone"</span>: <span class="json-string">"+33612345678"</span>
-<span class="json-bracket">}</span>
-
-<span class="code-comment">// Key indicator: #EXT# suffix = Azure AD B2B Guest</span>
-<span class="code-comment">// Host tenant: epitechfr.onmicrosoft.com</span>
-<span class="code-comment">// Origin domain: @iseg.fr (external partner)</span></pre>
-                </div>
-            </div>
-
-            <!-- Technical Indicators Grid -->
-            <div class="indicators-grid">
-                <div class="indicator-card">
-                    <div class="indicator-icon">[API]</div>
-                    <h4 data-i18n="indApiScopes">Suspected API Scopes</h4>
-                    <ul class="indicator-list">
-                        <li><code>Directory.Read.All</code></li>
-                        <li><code>User.Read.All</code></li>
-                        <li><code>Contacts.Read</code></li>
-                    </ul>
-                </div>
-                <div class="indicator-card">
-                    <div class="indicator-icon">[CMD]</div>
-                    <h4 data-i18n="indTools">Possible Tooling</h4>
-                    <ul class="indicator-list">
-                        <li>Connect-MgGraph (PowerShell)</li>
-                        <li>Graph Explorer</li>
-                        <li data-i18n="indCustomScript">Custom REST API Script</li>
-                    </ul>
-                </div>
-                <div class="indicator-card">
-                    <div class="indicator-icon">[LOG]</div>
-                    <h4 data-i18n="indForensic">Forensic Indicators</h4>
-                    <ul class="indicator-list">
-                        <li data-i18n="indJson">Homogeneous JSON format</li>
-                        <li data-i18n="indExt">#EXT# pattern (Azure AD guests)</li>
-                        <li data-i18n="indNoErrors">No parsing errors (automated)</li>
-                    </ul>
-                </div>
-                <div class="indicator-card">
-                    <div class="indicator-icon">[LVL]</div>
-                    <h4 data-i18n="indSophist">Sophistication Level</h4>
-                    <div class="sophistication-bar">
-                        <div class="soph-fill" style="width: 50%"></div>
-                    </div>
-                    <span class="soph-label" data-i18n="indMedium">MEDIUM  Clean automated extraction, not brute scraping</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- Hypotheses -->
-        <div class="analysis-section">
-            <h3 class="analysis-title">
-                <span class="title-icon">[??]</span>
-                <span data-i18n="hypotheses">Attack Hypotheses</span>
-            </h3>
-            <div class="hypothesis-list">
-                <div class="hypothesis">
-                    <span class="hyp-num">H1</span>
-                    <div class="hyp-content">
-                        <strong data-i18n="h1Title">Malicious OAuth Application</strong>
-                        <p data-i18n="h1Desc">Rogue app with admin/user consent granting excessive directory read permissions</p>
-                    </div>
-                    <span class="hyp-confidence high" data-i18n="confHigh">HIGH</span>
-                </div>
-                <div class="hypothesis">
-                    <span class="hyp-num">H2</span>
-                    <div class="hyp-content">
-                        <strong data-i18n="h2Title">Compromised Graph API Token</strong>
-                        <p data-i18n="h2Desc">Stolen access token with Directory.Read.All and User.Read.All scopes</p>
-                    </div>
-                    <span class="hyp-confidence high" data-i18n="confHigh2">HIGH</span>
-                </div>
-                <div class="hypothesis">
-                    <span class="hyp-num">H3</span>
-                    <div class="hyp-content">
-                        <strong data-i18n="h3Title">Automated Export Pipeline</strong>
-                        <p data-i18n="h3Desc">PowerShell/REST script chaining Graph API calls for mass directory extraction</p>
-                    </div>
-                    <span class="hyp-confidence medium" data-i18n="confMedium">MEDIUM</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- Post-Incident Action Plan -->
-        <div class="analysis-section">
-            <h3 class="analysis-title">
-                <span class="title-icon">[!!]</span>
-                <span data-i18n="actionPlan">Post-Incident Action Plan</span>
-            </h3>
-            <div class="action-timeline">
-
-                <!-- Immediate -->
-                <div class="timeline-block">
-                    <div class="timeline-marker urgent"></div>
-                    <div class="timeline-content">
-                        <div class="timeline-header">
-                            <span class="timeline-badge urgent" data-i18n="immediate">0-24H  IMMEDIATE</span>
+                    <div class="hyp reveal">
+                        <span class="hyp-num">H2</span>
+                        <div class="hyp-body">
+                            <h3 data-i18n="case.h2.title">Token Graph API compromis</h3>
+                            <p data-i18n="case.h2.desc">Token d'accès volé portant les scopes Directory.Read.All et User.Read.All.</p>
                         </div>
-                        <div class="timeline-grid">
-                            <div class="action-card">
-                                <h5 data-i18n="containment">Containment</h5>
-                                <ul>
-                                    <li data-i18n="act1">Block suspected access in logs</li>
-                                    <li data-i18n="act2">Disable vulnerable public endpoints</li>
-                                    <li data-i18n="act3">Implement strict API rate limiting</li>
-                                    <li data-i18n="act4">Activate WAF anti-scraping rules</li>
-                                </ul>
-                            </div>
-                            <div class="action-card">
-                                <h5 data-i18n="notification">Notification</h5>
-                                <ul>
-                                    <li data-i18n="act5">Notify CNIL within 72h (GDPR)</li>
-                                    <li data-i18n="act6">Prepare user communications</li>
-                                    <li data-i18n="act7">Inform legal team & DPO</li>
-                                    <li data-i18n="act8">Alert internal teams</li>
-                                </ul>
-                            </div>
-                            <div class="action-card">
-                                <h5 data-i18n="forensicInv">Investigation</h5>
-                                <ul>
-                                    <li data-i18n="act9">Extract web server logs</li>
-                                    <li data-i18n="act10">Identify exact attack vector</li>
-                                    <li data-i18n="act11">Establish complete timeline</li>
-                                    <li data-i18n="act12">Verify system integrity</li>
-                                </ul>
-                            </div>
+                        <span class="badge badge-warn" data-i18n="case.confHigh">Élevée</span>
+                    </div>
+                    <div class="hyp reveal">
+                        <span class="hyp-num">H3</span>
+                        <div class="hyp-body">
+                            <h3 data-i18n="case.h3.title">Pipeline d'export automatisé</h3>
+                            <p data-i18n="case.h3.desc">Script PowerShell/REST enchaînant les appels Graph API pour une extraction massive de l'annuaire.</p>
+                        </div>
+                        <span class="badge" data-i18n="case.confMedium">Moyenne</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Plan d'action -->
+            <section class="case-section">
+                <h2><span class="num">05</span> <span data-i18n="case.planTitle">Plan de réponse à incident</span></h2>
+
+                <div class="phase reveal">
+                    <span class="phase-label p1" data-i18n="case.phase1">0–24 h · Immédiat</span>
+                    <div class="phase-grid">
+                        <div class="ind-card">
+                            <h3 data-i18n="case.containment">Confinement</h3>
+                            <ul>
+                                <li data-i18n="case.c1">Bloquer les accès suspects dans les logs</li>
+                                <li data-i18n="case.c2">Désactiver les endpoints publics vulnérables</li>
+                                <li data-i18n="case.c3">Appliquer un rate limiting strict sur l'API</li>
+                                <li data-i18n="case.c4">Activer les règles anti-scraping du WAF</li>
+                            </ul>
+                        </div>
+                        <div class="ind-card">
+                            <h3 data-i18n="case.notification">Notification</h3>
+                            <ul>
+                                <li data-i18n="case.n1">Notifier la CNIL sous 72 h (RGPD)</li>
+                                <li data-i18n="case.n2">Préparer la communication aux utilisateurs</li>
+                                <li data-i18n="case.n3">Informer le service juridique &amp; le DPO</li>
+                            </ul>
+                        </div>
+                        <div class="ind-card">
+                            <h3 data-i18n="case.investigation">Investigation</h3>
+                            <ul>
+                                <li data-i18n="case.i1">Extraire les logs du serveur web</li>
+                                <li data-i18n="case.i2">Identifier le vecteur d'attaque exact</li>
+                                <li data-i18n="case.i3">Établir une timeline complète</li>
+                                <li data-i18n="case.i4">Vérifier l'intégrité des systèmes</li>
+                            </ul>
                         </div>
                     </div>
                 </div>
 
-                <!-- Short-term -->
-                <div class="timeline-block">
-                    <div class="timeline-marker warning"></div>
-                    <div class="timeline-content">
-                        <div class="timeline-header">
-                            <span class="timeline-badge warning" data-i18n="shortTerm">1-7 DAYS  SHORT TERM</span>
+                <div class="phase reveal">
+                    <span class="phase-label p2" data-i18n="case.phase2">1–7 jours · Court terme</span>
+                    <div class="phase-grid">
+                        <div class="ind-card">
+                            <h3 data-i18n="case.antiScraping">Anti-scraping</h3>
+                            <ul>
+                                <li data-i18n="case.a1">Déployer un CAPTCHA sur les pages sensibles</li>
+                                <li data-i18n="case.a2">Mettre en place des honeypots</li>
+                                <li data-i18n="case.a3">Exiger l'authentification pour l'accès aux profils</li>
+                            </ul>
                         </div>
-                        <div class="timeline-grid">
-                            <div class="action-card">
-                                <h5 data-i18n="antiScraping">Anti-Scraping</h5>
-                                <ul>
-                                    <li data-i18n="act13">Deploy CAPTCHA on sensitive pages</li>
-                                    <li data-i18n="act14">Implement honeypots for bots</li>
-                                    <li data-i18n="act15">Require authentication for profile access</li>
-                                    <li data-i18n="act16">Obfuscate public PII</li>
-                                </ul>
-                            </div>
-                            <div class="action-card">
-                                <h5 data-i18n="monitoring">Monitoring</h5>
-                                <ul>
-                                    <li data-i18n="act17">Alert on anomalous request patterns</li>
-                                    <li data-i18n="act18">Advanced bot fingerprinting</li>
-                                    <li data-i18n="act19">Dark web forum monitoring</li>
-                                    <li data-i18n="act20">Force MFA on privileged accounts</li>
-                                </ul>
-                            </div>
-                            <div class="action-card">
-                                <h5 data-i18n="userProtection">User Protection</h5>
-                                <ul>
-                                    <li data-i18n="act21">Individual notification to affected users</li>
-                                    <li data-i18n="act22">Recommend password changes</li>
-                                    <li data-i18n="act23">Phishing awareness alerts</li>
-                                    <li data-i18n="act24">Identity theft protection resources</li>
-                                </ul>
-                            </div>
+                        <div class="ind-card">
+                            <h3 data-i18n="case.monitoring">Surveillance</h3>
+                            <ul>
+                                <li data-i18n="case.m1">Alerter sur les schémas de requêtes anormaux</li>
+                                <li data-i18n="case.m2">Fingerprinting avancé des bots</li>
+                                <li data-i18n="case.m3">Veille sur les forums du dark web</li>
+                                <li data-i18n="case.m4">Imposer la MFA sur les comptes à privilèges</li>
+                            </ul>
+                        </div>
+                        <div class="ind-card">
+                            <h3 data-i18n="case.userProtection">Protection des utilisateurs</h3>
+                            <ul>
+                                <li data-i18n="case.u1">Notification individuelle des personnes concernées</li>
+                                <li data-i18n="case.u2">Recommander le changement de mot de passe</li>
+                                <li data-i18n="case.u3">Alertes de sensibilisation au phishing</li>
+                            </ul>
                         </div>
                     </div>
                 </div>
 
-                <!-- Medium-term -->
-                <div class="timeline-block">
-                    <div class="timeline-marker info"></div>
-                    <div class="timeline-content">
-                        <div class="timeline-header">
-                            <span class="timeline-badge info" data-i18n="mediumTerm">1-4 WEEKS  MEDIUM TERM</span>
+                <div class="phase reveal">
+                    <span class="phase-label p3" data-i18n="case.phase3">1–4 semaines · Moyen terme</span>
+                    <div class="phase-grid">
+                        <div class="ind-card">
+                            <h3 data-i18n="case.audit">Audit de sécurité</h3>
+                            <ul>
+                                <li data-i18n="case.au1">Pentest externe</li>
+                                <li data-i18n="case.au2">Scan de vulnérabilités complet</li>
+                                <li data-i18n="case.au3">Revue d'architecture de sécurité</li>
+                                <li data-i18n="case.au4">Vérification de conformité RGPD</li>
+                            </ul>
                         </div>
-                        <div class="timeline-grid">
-                            <div class="action-card">
-                                <h5 data-i18n="secAudit">Security Audit</h5>
-                                <ul>
-                                    <li data-i18n="act25">External pentest engagement</li>
-                                    <li data-i18n="act26">Full vulnerability scan</li>
-                                    <li data-i18n="act27">Security architecture review</li>
-                                    <li data-i18n="act28">GDPR compliance verification</li>
-                                </ul>
-                            </div>
-                            <div class="action-card">
-                                <h5 data-i18n="governance">Governance</h5>
-                                <ul>
-                                    <li data-i18n="act29">Security incident registry</li>
-                                    <li data-i18n="act30">Updated risk matrix</li>
-                                    <li data-i18n="act31">Incident response procedures</li>
-                                    <li data-i18n="act32">DevOps security training</li>
-                                </ul>
-                            </div>
-                            <div class="action-card">
-                                <h5 data-i18n="longTransform">Transformation</h5>
-                                <ul>
-                                    <li data-i18n="act33">Zero Trust Architecture</li>
-                                    <li data-i18n="act34">Least Privilege Principle</li>
-                                    <li data-i18n="act35">End-to-end encryption</li>
-                                    <li data-i18n="act36">Privacy by Design</li>
-                                </ul>
-                            </div>
+                        <div class="ind-card">
+                            <h3 data-i18n="case.governance">Gouvernance</h3>
+                            <ul>
+                                <li data-i18n="case.g1">Registre des incidents de sécurité</li>
+                                <li data-i18n="case.g2">Matrice des risques actualisée</li>
+                                <li data-i18n="case.g3">Procédures de réponse à incident</li>
+                                <li data-i18n="case.g4">Formation DevSecOps des équipes</li>
+                            </ul>
+                        </div>
+                        <div class="ind-card">
+                            <h3 data-i18n="case.transformation">Transformation</h3>
+                            <ul>
+                                <li data-i18n="case.t1">Architecture Zero Trust</li>
+                                <li data-i18n="case.t2">Principe du moindre privilège</li>
+                                <li data-i18n="case.t3">Chiffrement de bout en bout</li>
+                                <li data-i18n="case.t4">Privacy by Design</li>
+                            </ul>
                         </div>
                     </div>
                 </div>
-            </div>
+            </section>
+
+            <!-- Profil de l'acteur -->
+            <section class="case-section">
+                <h2><span class="num">06</span> <span data-i18n="case.actorTitle">Profil de l'acteur</span></h2>
+                <div class="actor reveal">
+                    <div class="actor-head">
+                        <span class="handle">telaviv</span>
+                        <span class="platform">Breachforums</span>
+                    </div>
+                    <dl class="meta-grid" style="margin-top: 0; padding-top: 0; border-top: none;">
+                        <div>
+                            <dt data-i18n="case.actorLeaks">Fuites connues</dt>
+                            <dd>31</dd>
+                        </div>
+                        <div>
+                            <dt data-i18n="case.actorRep">Score de réputation</dt>
+                            <dd>50</dd>
+                        </div>
+                        <div>
+                            <dt data-i18n="case.actorJoined">Compte créé</dt>
+                            <dd data-i18n="case.actorJoinedVal">déc. 2025</dd>
+                        </div>
+                    </dl>
+                    <blockquote data-i18n="case.actorQuote">« Protégez vos données. » La CNIL a-t-elle réellement agi à ce jour ? NON.</blockquote>
+                    <span class="quote-context" data-i18n="case.actorContext">Message accompagné du logo de la CNIL, signalant une posture anti-régulation.</span>
+                </div>
+            </section>
         </div>
+    </main>
 
-        <!-- Threat Actor Profile -->
-        <div class="analysis-section">
-            <h3 class="analysis-title">
-                <span class="title-icon">[ID]</span>
-                <span data-i18n="actorProfile">Threat Actor Profile</span>
-            </h3>
-            <div class="actor-card">
-                <div class="actor-header">
-                    <div class="actor-avatar">TA</div>
-                    <div class="actor-info">
-                        <span class="actor-handle">telaviv</span>
-                        <span class="actor-platform">Breachforums</span>
-                    </div>
-                </div>
-                <div class="actor-stats">
-                    <div class="actor-stat">
-                        <span class="actor-stat-num">31</span>
-                        <span class="actor-stat-label" data-i18n="actorLeaks">Known Leaks</span>
-                    </div>
-                    <div class="actor-stat">
-                        <span class="actor-stat-num">50</span>
-                        <span class="actor-stat-label" data-i18n="actorRep">Reputation Score</span>
-                    </div>
-                    <div class="actor-stat">
-                        <span class="actor-stat-num">Dec 2025</span>
-                        <span class="actor-stat-label" data-i18n="actorJoined">Account Created</span>
-                    </div>
-                </div>
-                <div class="actor-note">
-                    <span class="actor-note-icon">[>]</span>
-                    <blockquote data-i18n="actorQuote">"Protect your data." Has the CNIL actually done anything today? NO</blockquote>
-                    <span class="actor-note-context" data-i18n="actorContext"> Accompanied by CNIL logo, indicating anti-regulatory stance</span>
-                </div>
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <span data-i18n="footer.copy">© 2026 Matéo Busalli — Montpellier, France</span>
+            <div class="footer-links">
+                <a href="https://github.com/MateoBusalli" target="_blank" rel="noopener">GitHub</a>
+                <a href="https://www.linkedin.com/in/mateo-busalli" target="_blank" rel="noopener">LinkedIn</a>
+                <a href="mailto:mateo.busalli@epitech.eu">Email</a>
             </div>
-        </div>
-        </div><!-- /.file-system -->
-
-    </section>
-
-    <!-- Footer -->
-    <footer class="footer">
-        <div class="footer-content">
-            <span class="footer-prompt">mateo@portfolio:~$&nbsp;</span>
-            <span class="footer-item"><span class="footer-key" data-i18n="footerStatus">STATUS</span>: <span class="footer-val" data-i18n="footerStatusVal">OPEN TO WORK</span></span>
-            <span class="footer-sep">//</span>
-            <span class="footer-item"><span class="footer-key" data-i18n="footerLocation">LOCATION</span>: <span class="footer-val">NICE, FRANCE</span></span>
-            <span class="footer-sep">//</span>
-            <span class="footer-item"><span class="footer-key" data-i18n="footerYear">YEAR</span>: <span class="footer-val">2026</span></span>
-            <span class="footer-cursor">_</span>
         </div>
     </footer>
 
     <script src="../js/i18n.js"></script>
-    <script src="../js/investigations.js"></script>
-    <script src="../js/chat.js"></script>
-    <script src="../js/burger.js"></script>
+    <script src="../js/main.js"></script>
 </body>
 </html>
