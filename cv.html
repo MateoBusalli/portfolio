@@ -3,48 +3,61 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="CV de Matéo Busalli — étudiant en cybersécurité à Epitech, recherche de stage forensic / cybersécurité.">
-    <title data-i18n="cv.title">CV — Matéo Busalli</title>
+    <meta name="description" content="CV de Matéo Busalli : étudiant en cybersécurité à Epitech, recherche de stage forensic / cybersécurité.">
+    <title data-i18n="cv.title">CV · Matéo Busalli</title>
     <link rel="icon" href="./images/favicon.svg" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="./css/main.css">
 </head>
-<body>
+<body data-root="./">
+
+    <div class="noise" aria-hidden="true"></div>
 
     <header class="site-header">
         <div class="header-inner">
-            <a href="index.html" class="brand">Matéo Busalli<span class="brand-dot">.</span></a>
-            <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
-                <span></span><span></span><span></span>
-            </button>
+            <a href="index.html" class="brand" aria-label="Accueil">
+                <span class="brand-sigil">[MB]</span>
+                <span class="brand-name">Busalli&nbsp;//&nbsp;Matéo</span>
+            </a>
             <nav class="site-nav" id="site-nav">
-                <a href="index.html" data-i18n="nav.home">Accueil</a>
-                <a href="projects.html" data-i18n="nav.projects">Projets</a>
-                <a href="investigations.html" data-i18n="nav.investigations">Investigations</a>
-                <a href="cv.html" class="active" data-i18n="nav.cv">CV</a>
-                <a href="contact.html" data-i18n="nav.contact">Contact</a>
-                <button class="lang-btn" id="lang-btn" aria-label="Changer de langue">EN</button>
+                <a href="index.html"><span class="nav-num">01</span><span data-i18n="nav.home">Accueil</span></a>
+                <a href="projects.html"><span class="nav-num">02</span><span data-i18n="nav.projects">Projets</span></a>
+                <a href="investigations.html"><span class="nav-num">03</span><span data-i18n="nav.investigations">Investigations</span></a>
+                <a href="cv.html" class="active"><span class="nav-num">04</span><span data-i18n="nav.cv">CV</span></a>
+                <a href="contact.html"><span class="nav-num">05</span><span data-i18n="nav.contact">Contact</span></a>
             </nav>
+            <div class="header-tools">
+                <span class="header-clock">Montpellier&nbsp;·&nbsp;<span class="clock-val js-clock">00:00:00</span></span>
+                <button class="term-btn" aria-label="Ouvrir le terminal">&gt;_</button>
+                <button class="lang-btn" aria-label="Changer de langue">EN</button>
+                <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
+                    <span></span><span></span><span></span>
+                </button>
+            </div>
         </div>
     </header>
 
     <main>
         <div class="wrap">
             <section class="page-head">
-                <span class="eyebrow" data-i18n="cv.eyebrow">Curriculum Vitæ</span>
-                <h1 data-i18n="cv.h1">Curriculum Vitæ</h1>
+                <span class="exhibit"><span data-i18n="ui.piece">Pièce nº</span>&nbsp;04&nbsp;·&nbsp;<span data-i18n="cv.eyebrow">Curriculum Vitæ</span></span>
+                <h1 data-scramble data-i18n="cv.h1">Curriculum Vitæ</h1>
                 <p class="lead" data-i18n="cv.lead">Recherche d'un stage en cybersécurité ou forensic, de 4 à 5 mois, à partir d'avril 2027. Mobilité sur la région de Montpellier et à distance.</p>
-                <div class="hero-actions" style="margin-top: 1.6rem;">
-                    <a href="./Mateo_Busalli_CV.pdf" download class="btn btn-primary" data-i18n="cv.download">↓ Télécharger le CV (PDF)</a>
-                    <a href="contact.html" class="btn btn-ghost" data-i18n="cv.contactBtn">Proposer une opportunité</a>
+                <div class="hero-actions">
+                    <a href="./Mateo_Busalli_CV.pdf" download class="btn btn-primary"><span data-i18n="cv.download">Télécharger le CV (PDF)</span> <span class="arr">↓</span></a>
+                    <a href="contact.html" class="btn"><span data-i18n="cv.contactBtn">Proposer une opportunité</span> <span class="arr">→</span></a>
                 </div>
             </section>
 
-            <section class="project-group" style="padding-top: 2.5rem;">
-                <h2 data-i18n="cv.snapshot">En bref</h2>
-                <dl class="meta-grid" style="border-top: none; padding-top: 0;">
+            <section class="project-group">
+                <div class="group-head reveal">
+                    <span class="group-letter">A</span>
+                    <h2 data-i18n="cv.snapshot">En bref</h2>
+                    <span class="group-line"></span>
+                </div>
+                <dl class="meta-grid reveal" style="border-top: none; padding-top: 0;">
                     <div>
                         <dt data-i18n="cv.sought">Recherche</dt>
                         <dd data-i18n="cv.soughtVal">Stage cybersécurité / forensic</dd>
@@ -63,7 +76,7 @@
                     </div>
                     <div>
                         <dt data-i18n="cv.education">Formation</dt>
-                        <dd data-i18n="cv.educationVal">Bachelor Epitech — cybersécurité</dd>
+                        <dd data-i18n="cv.educationVal">Bachelor Epitech · cybersécurité</dd>
                     </div>
                     <div>
                         <dt data-i18n="cv.englishLabel">Anglais</dt>
@@ -72,26 +85,33 @@
                 </dl>
             </section>
 
-            <section class="project-group" style="padding-top: 2.5rem;">
-                <h2 data-i18n="cv.preview">Aperçu du document</h2>
-                <iframe class="pdf-frame" src="./Mateo_Busalli_CV.pdf#view=FitH" title="CV de Matéo Busalli"></iframe>
-                <p style="font-size: 0.85rem; color: var(--text-faint); margin-top: 0.8rem;" data-i18n="cv.fallback">Le document ne s'affiche pas ? <a href="./Mateo_Busalli_CV.pdf" target="_blank" rel="noopener">Ouvrir le PDF dans un nouvel onglet</a>.</p>
+            <section class="project-group">
+                <div class="group-head reveal">
+                    <span class="group-letter">B</span>
+                    <h2 data-i18n="cv.preview">Aperçu du document</h2>
+                    <span class="group-line"></span>
+                </div>
+                <iframe class="pdf-frame reveal" src="./Mateo_Busalli_CV.pdf#view=FitH" title="CV de Matéo Busalli"></iframe>
+                <p class="mono" style="color: var(--ink-faint); margin-top: 0.9rem;" data-i18n="cv.fallback">Le document ne s'affiche pas ? <a href="./Mateo_Busalli_CV.pdf" target="_blank" rel="noopener">Ouvrir le PDF dans un nouvel onglet</a>.</p>
             </section>
         </div>
     </main>
 
     <footer class="site-footer">
         <div class="footer-inner">
-            <span data-i18n="footer.copy">© 2026 Matéo Busalli — Montpellier, France</span>
+            <span data-i18n="footer.copy">© 2026 Matéo Busalli · Montpellier, France</span>
+            <span class="term-hint" data-i18n="ui.termHint">appuyez sur <kbd>T</kbd> pour le terminal</span>
             <div class="footer-links">
                 <a href="https://github.com/MateoBusalli" target="_blank" rel="noopener">GitHub</a>
                 <a href="https://www.linkedin.com/in/mateo-busalli" target="_blank" rel="noopener">LinkedIn</a>
                 <a href="mailto:mateo.busalli@epitech.eu">Email</a>
             </div>
+            <div class="footer-hash"><span class="ok">✓</span> <span data-i18n="footer.integrity">sha256(dossier) = vérifié · aucune donnée réelle reproduite · fait main, sans template</span></div>
         </div>
     </footer>
 
     <script src="./js/i18n.js"></script>
     <script src="./js/main.js"></script>
+    <script src="./js/terminal.js"></script>
 </body>
 </html>

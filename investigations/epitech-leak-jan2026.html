@@ -3,30 +3,39 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Analyse DFIR / OSINT de la fuite de données Epitech de janvier 2026 — vecteur Azure AD, hypothèses et plan de remédiation.">
-    <title data-i18n="case.title">Cas : fuite Epitech — janv. 2026</title>
+    <meta name="description" content="Analyse DFIR / OSINT de la fuite de données Epitech de janvier 2026 : vecteur Azure AD, hypothèses et plan de remédiation.">
+    <title data-i18n="case.title">Cas : fuite Epitech · janv. 2026</title>
     <link rel="icon" href="../images/favicon.svg" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../css/main.css">
 </head>
-<body>
+<body data-root="../">
+
+    <div class="noise" aria-hidden="true"></div>
 
     <header class="site-header">
         <div class="header-inner">
-            <a href="../index.html" class="brand">Matéo Busalli<span class="brand-dot">.</span></a>
-            <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
-                <span></span><span></span><span></span>
-            </button>
+            <a href="../index.html" class="brand" aria-label="Accueil">
+                <span class="brand-sigil">[MB]</span>
+                <span class="brand-name">Busalli&nbsp;//&nbsp;Matéo</span>
+            </a>
             <nav class="site-nav" id="site-nav">
-                <a href="../index.html" data-i18n="nav.home">Accueil</a>
-                <a href="../projects.html" data-i18n="nav.projects">Projets</a>
-                <a href="../investigations.html" class="active" data-i18n="nav.investigations">Investigations</a>
-                <a href="../cv.html" data-i18n="nav.cv">CV</a>
-                <a href="../contact.html" data-i18n="nav.contact">Contact</a>
-                <button class="lang-btn" id="lang-btn" aria-label="Changer de langue">EN</button>
+                <a href="../index.html"><span class="nav-num">01</span><span data-i18n="nav.home">Accueil</span></a>
+                <a href="../projects.html"><span class="nav-num">02</span><span data-i18n="nav.projects">Projets</span></a>
+                <a href="../investigations.html" class="active"><span class="nav-num">03</span><span data-i18n="nav.investigations">Investigations</span></a>
+                <a href="../cv.html"><span class="nav-num">04</span><span data-i18n="nav.cv">CV</span></a>
+                <a href="../contact.html"><span class="nav-num">05</span><span data-i18n="nav.contact">Contact</span></a>
             </nav>
+            <div class="header-tools">
+                <span class="header-clock">Montpellier&nbsp;·&nbsp;<span class="clock-val js-clock">00:00:00</span></span>
+                <button class="term-btn" aria-label="Ouvrir le terminal">&gt;_</button>
+                <button class="lang-btn" aria-label="Changer de langue">EN</button>
+                <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
+                    <span></span><span></span><span></span>
+                </button>
+            </div>
         </div>
     </header>
 
@@ -36,9 +45,9 @@
                 <a href="../investigations.html" data-i18n="nav.investigations">Investigations</a> / jan-2026-epitech-leak-analysis
             </nav>
 
-            <section class="page-head">
-                <span class="eyebrow">Case file · DFIR</span>
-                <h1 data-i18n="case.h1">Fuite de données Epitech — janvier 2026</h1>
+            <section class="page-head" style="padding-top: 2rem;">
+                <span class="exhibit">Case file · DFIR</span>
+                <h1 data-scramble data-i18n="case.h1">Fuite de données Epitech · janvier 2026</h1>
                 <p class="lead" data-i18n="case.lead">Analyse OSINT d'une fuite de données publiée publiquement, reconstituant le vecteur d'attaque probable et proposant un plan de réponse. Aucune donnée réelle n'est reproduite ici.</p>
                 <div class="hero-actions" style="margin-top: 1.4rem;">
                     <span class="badge badge-ok" data-i18n="inv.statusDone">Analyse terminée</span>
@@ -47,7 +56,7 @@
                 </div>
             </section>
 
-            <div class="note">
+            <div class="note reveal">
                 <span>⚠</span>
                 <p data-i18n="inv.disclaimer">Toutes les investigations sont menées dans le cadre strict du droit français et des pratiques OSINT éthiques. Aucun accès non autorisé ni technique d'exploitation n'est employé. Ce travail est réalisé à des fins de recherche académique et de sécurité défensive.</p>
             </div>
@@ -55,7 +64,7 @@
             <!-- Synthèse -->
             <section class="case-section">
                 <h2><span class="num">01</span> <span data-i18n="case.summaryTitle">Synthèse du dossier</span></h2>
-                <dl class="meta-grid" style="margin-top: 0; padding-top: 0; border-top: none;">
+                <dl class="meta-grid reveal" style="margin-top: 0; padding-top: 0; border-top: none;">
                     <div>
                         <dt data-i18n="inv.metaPlatform">Plateforme</dt>
                         <dd>Breachforums</dd>
@@ -86,7 +95,7 @@
             <!-- Vecteur d'attaque -->
             <section class="case-section">
                 <h2><span class="num">02</span> <span data-i18n="case.vectorTitle">Vecteur d'attaque</span></h2>
-                <div class="flow">
+                <div class="flow stagger">
                     <div class="flow-step reveal">
                         <h3 data-i18n="case.flow.target">Cible</h3>
                         <p>Azure AD B2B</p>
@@ -119,7 +128,7 @@
                         <span>sample_data.json</span>
                         <span data-i18n="case.evidence">Échantillon anonymisé</span>
                     </div>
-                    <pre><span class="c-comment">// Échantillon anonymisé — motif de compte invité B2B</span>
+                    <pre><span class="c-comment">// Échantillon anonymisé : motif de compte invité B2B</span>
 <span class="c-key">{</span>
     <span class="c-key">"email"</span>: <span class="c-string">"alice.martin_example.fr<span class="c-mark">#EXT#</span>@demo.onmicrosoft.com"</span>,
     <span class="c-key">"nom"</span>:   <span class="c-string">"Alice Martin"</span>,
@@ -131,7 +140,7 @@
 <span class="c-comment">// Domaine source : @iseg.fr (partenaire externe)</span></pre>
                 </div>
 
-                <div class="ind-grid">
+                <div class="ind-grid stagger">
                     <div class="ind-card reveal">
                         <h3 data-i18n="case.ind.scopes">Scopes d'API suspectés</h3>
                         <ul>
@@ -158,7 +167,7 @@
                     </div>
                     <div class="ind-card reveal">
                         <h3 data-i18n="case.ind.sophistication">Niveau de sophistication</h3>
-                        <p style="font-size: 0.87rem; color: var(--text-muted);" data-i18n="case.ind.sophisticationVal">Moyen — extraction automatisée propre, loin d'un scraping brut.</p>
+                        <p data-i18n="case.ind.sophisticationVal">Moyen : extraction automatisée propre, loin d'un scraping brut.</p>
                     </div>
                 </div>
             </section>
@@ -166,7 +175,7 @@
             <!-- Hypothèses -->
             <section class="case-section">
                 <h2><span class="num">04</span> <span data-i18n="case.hypTitle">Hypothèses d'attaque</span></h2>
-                <div class="hyp-list">
+                <div class="hyp-list stagger">
                     <div class="hyp reveal">
                         <span class="hyp-num">H1</span>
                         <div class="hyp-body">
@@ -326,16 +335,19 @@
 
     <footer class="site-footer">
         <div class="footer-inner">
-            <span data-i18n="footer.copy">© 2026 Matéo Busalli — Montpellier, France</span>
+            <span data-i18n="footer.copy">© 2026 Matéo Busalli · Montpellier, France</span>
+            <span class="term-hint" data-i18n="ui.termHint">appuyez sur <kbd>T</kbd> pour le terminal</span>
             <div class="footer-links">
                 <a href="https://github.com/MateoBusalli" target="_blank" rel="noopener">GitHub</a>
                 <a href="https://www.linkedin.com/in/mateo-busalli" target="_blank" rel="noopener">LinkedIn</a>
                 <a href="mailto:mateo.busalli@epitech.eu">Email</a>
             </div>
+            <div class="footer-hash"><span class="ok">✓</span> <span data-i18n="footer.integrity">sha256(dossier) = vérifié · aucune donnée réelle reproduite · fait main, sans template</span></div>
         </div>
     </footer>
 
     <script src="../js/i18n.js"></script>
     <script src="../js/main.js"></script>
+    <script src="../js/terminal.js"></script>
 </body>
 </html>

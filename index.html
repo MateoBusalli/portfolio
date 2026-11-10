@@ -3,97 +3,127 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Matéo Busalli — Étudiant en cybersécurité à Epitech. SecOps, DFIR, investigations OSINT. Recherche stage cybersécurité / forensic à partir d'avril 2027.">
-    <title data-i18n="home.title">Matéo Busalli — Cybersécurité & DFIR</title>
+    <meta name="description" content="Matéo Busalli · Étudiant en cybersécurité à Epitech. SecOps, DFIR, investigations OSINT. Recherche stage cybersécurité / forensic à partir d'avril 2027.">
+    <title data-i18n="home.title">Matéo Busalli</title>
     <link rel="icon" href="./images/favicon.svg" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="./css/main.css">
 </head>
-<body>
+<body data-root="./">
+
+    <div class="boot" id="boot">
+        <div class="boot-log"></div>
+        <span class="boot-skip">[ cliquer / click to skip ]</span>
+    </div>
+
+    <div class="noise" aria-hidden="true"></div>
 
     <header class="site-header">
         <div class="header-inner">
-            <a href="index.html" class="brand">Matéo Busalli<span class="brand-dot">.</span></a>
-            <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
-                <span></span><span></span><span></span>
-            </button>
+            <a href="index.html" class="brand" aria-label="Accueil">
+                <span class="brand-sigil">[MB]</span>
+                <span class="brand-name">Busalli&nbsp;//&nbsp;Matéo</span>
+            </a>
             <nav class="site-nav" id="site-nav">
-                <a href="index.html" class="active" data-i18n="nav.home">Accueil</a>
-                <a href="projects.html" data-i18n="nav.projects">Projets</a>
-                <a href="investigations.html" data-i18n="nav.investigations">Investigations</a>
-                <a href="cv.html" data-i18n="nav.cv">CV</a>
-                <a href="contact.html" data-i18n="nav.contact">Contact</a>
-                <button class="lang-btn" id="lang-btn" aria-label="Changer de langue">EN</button>
+                <a href="index.html" class="active"><span class="nav-num">01</span><span data-i18n="nav.home">Accueil</span></a>
+                <a href="projects.html"><span class="nav-num">02</span><span data-i18n="nav.projects">Projets</span></a>
+                <a href="investigations.html"><span class="nav-num">03</span><span data-i18n="nav.investigations">Investigations</span></a>
+                <a href="cv.html"><span class="nav-num">04</span><span data-i18n="nav.cv">CV</span></a>
+                <a href="contact.html"><span class="nav-num">05</span><span data-i18n="nav.contact">Contact</span></a>
             </nav>
+            <div class="header-tools">
+                <span class="header-clock">Montpellier&nbsp;·&nbsp;<span class="clock-val js-clock">00:00:00</span></span>
+                <button class="term-btn" aria-label="Ouvrir le terminal">&gt;_</button>
+                <button class="lang-btn" aria-label="Changer de langue">EN</button>
+                <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
+                    <span></span><span></span><span></span>
+                </button>
+            </div>
         </div>
     </header>
 
     <main>
-        <!-- Hero -->
+        <!-- ═══ HERO ═══ -->
         <section class="hero">
-            <div class="wrap hero-grid">
-                <div>
-                    <span class="eyebrow" data-i18n="home.eyebrow">Cybersécurité · DFIR · SecOps</span>
-                    <h1>Matéo Busalli</h1>
-                    <p class="lead" data-i18n="home.lead">Étudiant en informatique à Epitech, spécialité cybersécurité. Je développe des outils de sécurité — analyse SAST/DAST, détection, observabilité — et je mène des investigations OSINT documentées, dans un cadre strictement légal.</p>
-                    <div class="availability">
-                        <span class="pulse"></span>
-                        <span data-i18n="home.availability">Disponible pour un stage cybersécurité / forensic — 4 à 5 mois, à partir d'avril 2027</span>
+            <canvas id="net" aria-hidden="true"></canvas>
+            <div class="wrap hero-content">
+                <div class="hero-grid">
+                    <div>
+                        <div class="hero-topline">
+                            <span class="label" data-i18n="ui.caseNo">Dossier nº MB-2027</span>
+                            <span class="sep label">/</span>
+                            <span class="label label-live"><span class="blink">●</span>&nbsp;<span data-i18n="ui.status">Statut : actif</span></span>
+                            <span class="sep label">/</span>
+                            <span class="label" data-i18n="home.eyebrow">Cybersécurité · DFIR · SecOps</span>
+                        </div>
+                        <h1>
+                            <span class="h1-line"><span data-scramble>Matéo</span></span>
+                            <span class="h1-line"><span data-scramble>Busalli</span><span class="h1-accent">.</span></span>
+                        </h1>
+                        <p class="lead" data-i18n="home.lead">Étudiant en informatique à Epitech, spécialité cybersécurité. Je développe des outils de sécurité (analyse SAST/DAST, détection, observabilité) et je mène des investigations OSINT documentées, dans un cadre strictement légal.</p>
+                        <div class="stamp">
+                            <span class="pulse"></span>
+                            <span data-i18n="home.availability">Disponible pour un stage cybersécurité / forensic, 4 à 5 mois, à partir d'avril 2027</span>
+                        </div>
+                        <div class="hero-actions">
+                            <a href="projects.html" class="btn btn-primary"><span data-i18n="home.ctaProjects">Voir les projets</span> <span class="arr">→</span></a>
+                            <a href="contact.html" class="btn"><span data-i18n="home.ctaContact">Me contacter</span> <span class="arr">→</span></a>
+                        </div>
+                        <div class="hero-meta">
+                            <span>43.6109°N, 3.8763°E · Montpellier</span>
+                            <a href="https://github.com/MateoBusalli" target="_blank" rel="noopener">github/MateoBusalli</a>
+                            <a href="https://www.linkedin.com/in/mateo-busalli" target="_blank" rel="noopener">in/mateo-busalli</a>
+                        </div>
                     </div>
-                    <div class="hero-actions">
-                        <a href="projects.html" class="btn btn-primary" data-i18n="home.ctaProjects">Voir les projets</a>
-                        <a href="contact.html" class="btn btn-ghost" data-i18n="home.ctaContact">Me contacter</a>
-                    </div>
-                    <div class="hero-meta">
-                        <span>Montpellier, France</span>
-                        <a href="https://github.com/MateoBusalli" target="_blank" rel="noopener">github.com/MateoBusalli</a>
-                        <a href="https://www.linkedin.com/in/mateo-busalli" target="_blank" rel="noopener">linkedin.com/in/mateo-busalli</a>
-                    </div>
-                </div>
-                <div>
-                    <img src="./images/portrait.webp" alt="Portrait de Matéo Busalli" class="portrait" width="640" height="602">
+                    <aside class="subject-card" data-hover>
+                        <span class="corner tl"></span><span class="corner tr"></span>
+                        <span class="corner bl"></span><span class="corner br"></span>
+                        <div class="portrait-wrap">
+                            <img src="./images/portrait.webp" alt="Portrait de Matéo Busalli" class="portrait" width="640" height="602">
+                        </div>
+                        <div class="subject-meta">
+                            <div class="row"><span class="k" data-i18n="hero.subject">Sujet</span><span class="v">Busalli, Matéo</span></div>
+                            <div class="row"><span class="k" data-i18n="hero.unit">Unité</span><span class="v">DFIR · OSINT · SecOps</span></div>
+                            <div class="row"><span class="k" data-i18n="hero.loc">Localisation</span><span class="v">Montpellier, FR</span></div>
+                            <div class="row"><span class="k" data-i18n="hero.clearance">Réf. dossier</span><span class="v">MB-2027</span></div>
+                            <div class="row"><span class="k" data-i18n="hero.statusLbl">Statut</span><span class="v acc" data-i18n="hero.statusVal">Actif · recherche stage 2027</span></div>
+                        </div>
+                    </aside>
                 </div>
             </div>
+            <div class="scroll-cue"><span data-i18n="ui.scroll">Dérouler le dossier</span></div>
         </section>
 
-        <!-- Expérience -->
-        <section class="section">
-            <div class="wrap">
+        <!-- ═══ MARQUEE ═══ -->
+        <div class="marquee" aria-hidden="true">
+            <div class="marquee-track">
+                <span>DFIR</span><span class="acc">●</span><span>OSINT</span><span class="acc">●</span><span>SecOps</span><span class="acc">●</span><span>Forensic</span><span class="acc">●</span><span>Détection</span><span class="acc">●</span><span>SAST / DAST</span><span class="acc">●</span><span>Investigation</span><span class="acc">●</span>
+            </div>
+            <div class="marquee-track">
+                <span>DFIR</span><span class="acc">●</span><span>OSINT</span><span class="acc">●</span><span>SecOps</span><span class="acc">●</span><span>Forensic</span><span class="acc">●</span><span>Détection</span><span class="acc">●</span><span>SAST / DAST</span><span class="acc">●</span><span>Investigation</span><span class="acc">●</span>
+            </div>
+        </div>
+
+        <div class="wrap">
+            <!-- ═══ PIÈCE 01 · EXPÉRIENCE ═══ -->
+            <section class="section">
                 <div class="section-head reveal">
-                    <span class="eyebrow" data-i18n="home.expEyebrow">Parcours</span>
-                    <h2 data-i18n="home.expTitle">Expérience</h2>
+                    <span class="exhibit"><span data-i18n="ui.piece">Pièce nº</span>&nbsp;01&nbsp;·&nbsp;<span data-i18n="home.expEyebrow">Parcours</span></span>
+                    <h2 data-scramble data-i18n="home.expTitle">Expérience</h2>
+                    <span class="ghost-num" aria-hidden="true">01</span>
                 </div>
                 <div class="timeline">
+                    <div class="rail" aria-hidden="true"></div>
                     <article class="timeline-item reveal">
                         <div class="timeline-head">
-                            <h3 data-i18n="exp.septeo.role">Développeur SecOps — stage</h3>
-                            <span class="timeline-org">SEPTEO · Sophia Antipolis <span data-i18n="exp.septeo.remote">(à distance)</span></span>
-                            <span class="timeline-date" data-i18n="exp.septeo.date">juin – juillet 2026</span>
-                        </div>
-                        <ul>
-                            <li data-i18n="exp.septeo.b1">Développement full stack, seul et de bout en bout, d'un outil d'analyse SAST et DAST agentique.</li>
-                            <li data-i18n="exp.septeo.b2">IA utilisée comme juge pour écarter les faux positifs.</li>
-                            <li data-i18n="exp.septeo.b3">Rapport à deux niveaux de lecture : synthèse accessible aux non-initiés et volet spécialiste avec corrections à apporter.</li>
-                            <li data-i18n="exp.septeo.b4">Chaîne de traçabilité et d'intégrité : hachage du rapport et du code analysé — le code n'est jamais exécuté ni modifié, uniquement copié.</li>
-                        </ul>
-                        <div class="tags">
-                            <span class="tag">SAST</span>
-                            <span class="tag">DAST</span>
-                            <span class="tag">DevSecOps</span>
-                            <span class="tag">IA</span>
-                        </div>
-                    </article>
-
-                    <article class="timeline-item reveal">
-                        <div class="timeline-head">
-                            <h3 data-i18n="exp.aer.role">Assistant pédagogique (AER) — bénévolat</h3>
+                            <h3 data-i18n="exp.aer.role">Assistant pédagogique (AER) · bénévolat</h3>
                             <span class="timeline-org">Epitech Montpellier</span>
                             <span class="timeline-date" data-i18n="exp.aer.date">sept. – oct. 2026</span>
                         </div>
                         <ul>
-                            <li data-i18n="exp.aer.b1">Encadrement d'une piscine — session intensive de programmation en C.</li>
+                            <li data-i18n="exp.aer.b1">Encadrement d'une piscine, session intensive de programmation en C.</li>
                             <li data-i18n="exp.aer.b2">Accompagnement méthodologique : aider les étudiants à comprendre où chercher, sans donner les réponses.</li>
                             <li data-i18n="exp.aer.b3">Sensibilisation à la sécurité des postes laissés déverrouillés.</li>
                         </ul>
@@ -106,9 +136,29 @@
 
                     <article class="timeline-item reveal">
                         <div class="timeline-head">
-                            <h3 data-i18n="exp.hosp.role">Technicien informatique — CDD</h3>
+                            <h3 data-i18n="exp.septeo.role">Développeur SecOps · stage</h3>
+                            <span class="timeline-org">SEPTEO · Sophia Antipolis <span data-i18n="exp.septeo.remote">(à distance)</span></span>
+                            <span class="timeline-date" data-i18n="exp.septeo.date">juin – juillet 2026</span>
+                        </div>
+                        <ul>
+                            <li data-i18n="exp.septeo.b1">Développement full stack, seul et de bout en bout, d'un outil d'analyse SAST et DAST agentique.</li>
+                            <li data-i18n="exp.septeo.b2">IA utilisée comme juge pour écarter les faux positifs.</li>
+                            <li data-i18n="exp.septeo.b3">Rapport à deux niveaux de lecture : synthèse accessible aux non-initiés et volet spécialiste avec corrections à apporter.</li>
+                            <li data-i18n="exp.septeo.b4">Chaîne de traçabilité et d'intégrité : hachage du rapport et du code analysé ; le code n'est jamais exécuté ni modifié, uniquement copié.</li>
+                        </ul>
+                        <div class="tags">
+                            <span class="tag">SAST</span>
+                            <span class="tag">DAST</span>
+                            <span class="tag">DevSecOps</span>
+                            <span class="tag">IA</span>
+                        </div>
+                    </article>
+
+                    <article class="timeline-item reveal">
+                        <div class="timeline-head">
+                            <h3 data-i18n="exp.hosp.role">Technicien informatique · CDD</h3>
                             <span class="timeline-org">Septeo Hospitality (ex-Sequoiasoft) · Sophia Antipolis</span>
-                            <span class="timeline-date" data-i18n="exp.hosp.date">juillet – août 2023</span>
+                            <span class="timeline-date" data-i18n="exp.hosp.date">juillet 2023</span>
                         </div>
                         <ul>
                             <li data-i18n="exp.hosp.b1">Équipe infrastructure : maintenance du parc, support et interventions sur site.</li>
@@ -124,7 +174,7 @@
 
                     <article class="timeline-item reveal">
                         <div class="timeline-head">
-                            <h3 data-i18n="exp.quali.role">Assistant contrôleur technique BTP — stage</h3>
+                            <h3 data-i18n="exp.quali.role">Assistant contrôleur technique BTP · stage</h3>
                             <span class="timeline-org">Qualiconsult · Valbonne</span>
                             <span class="timeline-date" data-i18n="exp.quali.date">février 2022</span>
                         </div>
@@ -134,126 +184,120 @@
                         </ul>
                     </article>
                 </div>
-            </div>
-        </section>
+            </section>
 
-        <!-- Projets sélectionnés -->
-        <section class="section">
-            <div class="wrap">
+            <!-- ═══ PIÈCE 02 · PROJETS ═══ -->
+            <section class="section">
                 <div class="section-head reveal">
-                    <span class="eyebrow" data-i18n="home.projEyebrow">Sélection</span>
-                    <h2 data-i18n="home.projTitle">Projets marquants</h2>
+                    <span class="exhibit"><span data-i18n="ui.piece">Pièce nº</span>&nbsp;02&nbsp;·&nbsp;<span data-i18n="home.projEyebrow">Sélection</span></span>
+                    <h2 data-scramble data-i18n="home.projTitle">Projets marquants</h2>
+                    <span class="ghost-num" aria-hidden="true">02</span>
                 </div>
-                <div class="cards">
-                    <a href="projects.html" class="card reveal">
-                        <div class="card-top">
-                            <h3 data-i18n="proj.sast.title">Analyseur SAST / DAST agentique</h3>
-                            <span class="card-context" data-i18n="proj.sast.ctx">SEPTEO · 2026</span>
+                <div class="index-list stagger">
+                    <a href="projects.html" class="index-row reveal">
+                        <span class="index-num">001</span>
+                        <div class="index-main">
+                            <h3 data-i18n="proj.sast.title">Analyseur SAST / DAST agentique</h3><span class="index-ctx" data-i18n="proj.sast.ctx">SEPTEO · 2026</span>
+                            <p data-i18n="proj.sast.desc">Outil d'analyse de sécurité développé de A à Z en stage : IA en juge des faux positifs, rapport à deux niveaux de lecture, intégrité garantie par hachage du code et du rapport.</p>
+                            <div class="tags">
+                                <span class="tag">SAST</span>
+                                <span class="tag">DAST</span>
+                                <span class="tag">IA</span>
+                            </div>
                         </div>
-                        <p data-i18n="proj.sast.desc">Outil d'analyse de sécurité développé de A à Z en stage : IA en juge des faux positifs, rapport à deux niveaux de lecture, intégrité garantie par hachage du code et du rapport.</p>
-                        <div class="tags">
-                            <span class="tag">SAST</span>
-                            <span class="tag">DAST</span>
-                            <span class="tag">IA</span>
-                        </div>
-                        <span class="card-cta" data-i18n="common.readMore">En savoir plus →</span>
+                        <div class="index-side"><span class="index-arrow">↗</span></div>
                     </a>
 
-                    <a href="projects.html" class="card reveal">
-                        <div class="card-top">
-                            <h3>Sentinel X</h3>
-                            <span class="card-context" data-i18n="proj.sentinel.ctx">Epitech · équipe de 3</span>
+                    <a href="projects.html" class="index-row reveal">
+                        <span class="index-num">002</span>
+                        <div class="index-main">
+                            <h3>Sentinel X</h3><span class="index-ctx" data-i18n="proj.sentinel.ctx">Epitech · équipe de 3</span>
+                            <p data-i18n="proj.sentinel.desc">Plateforme d'observabilité et de détection d'incidents reposant sur Wazuh, Prometheus et Grafana.</p>
+                            <div class="tags">
+                                <span class="tag">Wazuh</span>
+                                <span class="tag">Prometheus</span>
+                                <span class="tag">Grafana</span>
+                            </div>
                         </div>
-                        <p data-i18n="proj.sentinel.desc">Plateforme d'observabilité et de détection d'incidents reposant sur Wazuh, Prometheus et Grafana.</p>
-                        <div class="tags">
-                            <span class="tag">Wazuh</span>
-                            <span class="tag">Prometheus</span>
-                            <span class="tag">Grafana</span>
-                        </div>
-                        <span class="card-cta" data-i18n="common.readMore">En savoir plus →</span>
+                        <div class="index-side"><span class="index-arrow">↗</span></div>
                     </a>
 
-                    <a href="investigations/epitech-leak-jan2026.html" class="card reveal">
-                        <div class="card-top">
-                            <h3 data-i18n="proj.leak.title">Fuite de données Epitech</h3>
-                            <span class="card-context" data-i18n="proj.leak.ctx">Investigation · janv. 2026</span>
+                    <a href="investigations/epitech-leak-jan2026.html" class="index-row reveal">
+                        <span class="index-num">003</span>
+                        <div class="index-main">
+                            <h3 data-i18n="proj.leak.title">Fuite de données Epitech</h3><span class="index-ctx" data-i18n="proj.leak.ctx">Investigation · janv. 2026</span>
+                            <p data-i18n="proj.leak.desc">Analyse OSINT d'une fuite publiée sur Breachforums : vecteur Azure AD / Graph API, hypothèses techniques et plan de remédiation.</p>
+                            <div class="tags">
+                                <span class="tag">OSINT</span>
+                                <span class="tag">DFIR</span>
+                                <span class="tag">Azure AD</span>
+                            </div>
                         </div>
-                        <p data-i18n="proj.leak.desc">Analyse OSINT d'une fuite publiée sur Breachforums : vecteur Azure AD / Graph API, hypothèses techniques et plan de remédiation.</p>
-                        <div class="tags">
-                            <span class="tag">OSINT</span>
-                            <span class="tag">DFIR</span>
-                            <span class="tag">Azure AD</span>
-                        </div>
-                        <span class="card-cta" data-i18n="common.readCase">Lire l'analyse →</span>
+                        <div class="index-side"><span class="index-arrow">↗</span></div>
                     </a>
                 </div>
-            </div>
-        </section>
+            </section>
 
-        <!-- Compétences -->
-        <section class="section">
-            <div class="wrap">
+            <!-- ═══ PIÈCE 03 · COMPÉTENCES ═══ -->
+            <section class="section">
                 <div class="section-head reveal">
-                    <span class="eyebrow">Stack</span>
-                    <h2 data-i18n="home.skillsTitle">Compétences</h2>
+                    <span class="exhibit"><span data-i18n="ui.piece">Pièce nº</span>&nbsp;03&nbsp;·&nbsp;Stack</span>
+                    <h2 data-scramble data-i18n="home.skillsTitle">Compétences</h2>
+                    <span class="ghost-num" aria-hidden="true">03</span>
                 </div>
-                <div class="skills-grid">
-                    <div class="skill-block reveal">
+                <div class="skills-grid stagger">
+                    <div class="skill-block reveal" data-idx="01">
                         <h3 data-i18n="skills.security">Sécurité</h3>
-                        <div class="tags">
-                            <span class="tag">SAST</span>
-                            <span class="tag">DAST</span>
-                            <span class="tag">DevSecOps</span>
-                            <span class="tag">Wazuh</span>
-                            <span class="tag">Prometheus</span>
-                            <span class="tag">Grafana</span>
-                            <span class="tag">Kali Linux</span>
-                            <span class="tag">OSINT</span>
-                            <span class="tag" data-i18n="skills.forensicTag">Forensic (bases)</span>
-                        </div>
+                        <ul>
+                            <li class="hl">SAST / DAST</li>
+                            <li class="hl">OSINT</li>
+                            <li>DevSecOps</li>
+                            <li>Wazuh · Prometheus · Grafana</li>
+                            <li>Kali Linux</li>
+                            <li data-i18n="skills.forensicTag">Forensic (bases)</li>
+                        </ul>
                     </div>
-                    <div class="skill-block reveal">
+                    <div class="skill-block reveal" data-idx="02">
                         <h3 data-i18n="skills.dev">Développement</h3>
-                        <div class="tags">
-                            <span class="tag">C</span>
-                            <span class="tag">Python</span>
-                            <span class="tag">Java</span>
-                            <span class="tag">SQL</span>
-                            <span class="tag">JavaScript</span>
-                            <span class="tag">HTML / CSS</span>
-                        </div>
+                        <ul>
+                            <li class="hl">C</li>
+                            <li class="hl">Python</li>
+                            <li>Java</li>
+                            <li>SQL</li>
+                            <li>JavaScript</li>
+                            <li>HTML / CSS</li>
+                        </ul>
                     </div>
-                    <div class="skill-block reveal">
+                    <div class="skill-block reveal" data-idx="03">
                         <h3 data-i18n="skills.systems">Systèmes &amp; outils</h3>
-                        <div class="tags">
-                            <span class="tag">Linux</span>
-                            <span class="tag">Windows</span>
-                            <span class="tag">Android</span>
-                            <span class="tag">Azure (SSO)</span>
-                            <span class="tag">Git</span>
-                        </div>
+                        <ul>
+                            <li class="hl">Linux</li>
+                            <li>Windows</li>
+                            <li>Android</li>
+                            <li>Azure (SSO)</li>
+                            <li>Git</li>
+                        </ul>
                     </div>
-                    <div class="skill-block reveal">
+                    <div class="skill-block reveal" data-idx="04">
                         <h3 data-i18n="skills.languages">Langues</h3>
-                        <div class="tags">
-                            <span class="tag" data-i18n="skills.french">Français (natif)</span>
-                            <span class="tag" data-i18n="skills.english">Anglais — TEPITECH 885/990</span>
-                        </div>
+                        <ul>
+                            <li class="hl" data-i18n="skills.french">Français · natif</li>
+                            <li class="hl" data-i18n="skills.english">Anglais · TEPITECH 885/990</li>
+                        </ul>
                     </div>
                 </div>
-            </div>
-        </section>
+            </section>
 
-        <!-- Formation -->
-        <section class="section">
-            <div class="wrap">
+            <!-- ═══ PIÈCE 04 · FORMATION ═══ -->
+            <section class="section">
                 <div class="section-head reveal">
-                    <span class="eyebrow" data-i18n="home.eduEyebrow">Formation</span>
-                    <h2 data-i18n="home.eduTitle">Formation &amp; certifications</h2>
+                    <span class="exhibit"><span data-i18n="ui.piece">Pièce nº</span>&nbsp;04&nbsp;·&nbsp;<span data-i18n="home.eduEyebrow">Formation</span></span>
+                    <h2 data-scramble data-i18n="home.eduTitle">Formation &amp; certifications</h2>
+                    <span class="ghost-num" aria-hidden="true">04</span>
                 </div>
                 <div class="edu-list">
                     <div class="edu-item reveal">
-                        <h3 data-i18n="edu.epitech.title">Bachelor Informatique — Epitech</h3>
+                        <h3 data-i18n="edu.epitech.title">Bachelor Informatique · Epitech</h3>
                         <span class="edu-detail" data-i18n="edu.epitech.detail">Spécialité cybersécurité · 2ᵉ année à Montpellier (1ʳᵉ année à Nice)</span>
                         <span class="timeline-date" data-i18n="edu.epitech.date">depuis 2025</span>
                     </div>
@@ -264,25 +308,23 @@
                     </div>
                 </div>
                 <div class="cert-row reveal">
-                    <img src="./images/secnumacademie.png" alt="SecNumAcadémie — ANSSI">
+                    <img src="./images/secnumacademie.png" alt="SecNumAcadémie · ANSSI">
                     <img src="./images/pix.png" alt="PIX">
                     <img src="./images/logo-cefr.png" alt="CEFR English">
                 </div>
-            </div>
-        </section>
+            </section>
+        </div>
 
-        <!-- CTA -->
-        <section class="section">
+        <!-- ═══ CTA FINAL ═══ -->
+        <div class="tape" aria-hidden="true"></div>
+        <section class="cta-final">
             <div class="wrap">
-                <div class="cta-band reveal">
-                    <div>
-                        <h2 data-i18n="home.ctaBandTitle">Un stage, un projet, une question ?</h2>
-                        <p data-i18n="home.ctaBandText">Je recherche un stage en cybersécurité ou en forensic, de 4 à 5 mois, à partir d'avril 2027. N'hésitez pas à me contacter.</p>
-                    </div>
-                    <div class="hero-actions" style="margin-top: 0;">
-                        <a href="contact.html" class="btn btn-primary" data-i18n="home.ctaContact">Me contacter</a>
-                        <a href="cv.html" class="btn btn-ghost" data-i18n="home.ctaCV">Consulter le CV</a>
-                    </div>
+                <span class="exhibit reveal">Transmission</span>
+                <h2 class="reveal" data-i18n="cta.big">Ouvrons le <span class="acc">prochain dossier</span>.</h2>
+                <p class="reveal" data-i18n="home.ctaBandText">Je recherche un stage en cybersécurité ou en forensic, de 4 à 5 mois, à partir d'avril 2027. N'hésitez pas à me contacter.</p>
+                <div class="hero-actions reveal">
+                    <a href="contact.html" class="btn btn-primary"><span data-i18n="home.ctaContact">Me contacter</span> <span class="arr">→</span></a>
+                    <a href="cv.html" class="btn"><span data-i18n="home.ctaCV">Consulter le CV</span> <span class="arr">→</span></a>
                 </div>
             </div>
         </section>
@@ -290,16 +332,20 @@
 
     <footer class="site-footer">
         <div class="footer-inner">
-            <span data-i18n="footer.copy">© 2026 Matéo Busalli — Montpellier, France</span>
+            <span data-i18n="footer.copy">© 2026 Matéo Busalli · Montpellier, France</span>
+            <span class="term-hint" data-i18n="ui.termHint">appuyez sur <kbd>T</kbd> pour le terminal</span>
             <div class="footer-links">
                 <a href="https://github.com/MateoBusalli" target="_blank" rel="noopener">GitHub</a>
                 <a href="https://www.linkedin.com/in/mateo-busalli" target="_blank" rel="noopener">LinkedIn</a>
                 <a href="mailto:mateo.busalli@epitech.eu">Email</a>
             </div>
+            <div class="footer-hash"><span class="ok">✓</span> <span data-i18n="footer.integrity">sha256(dossier) = vérifié · aucune donnée réelle reproduite · fait main, sans template</span></div>
         </div>
     </footer>
 
     <script src="./js/i18n.js"></script>
     <script src="./js/main.js"></script>
+    <script src="./js/graph.js"></script>
+    <script src="./js/terminal.js"></script>
 </body>
 </html>

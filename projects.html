@@ -3,214 +3,250 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Projets de Matéo Busalli — sécurité, forensic, développement et hackathons.">
-    <title data-i18n="projects.title">Projets — Matéo Busalli</title>
+    <meta name="description" content="Projets de Matéo Busalli : sécurité, forensic, développement et hackathons.">
+    <title data-i18n="projects.title">Projets · Matéo Busalli</title>
     <link rel="icon" href="./images/favicon.svg" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="./css/main.css">
 </head>
-<body>
+<body data-root="./">
+
+    <div class="noise" aria-hidden="true"></div>
 
     <header class="site-header">
         <div class="header-inner">
-            <a href="index.html" class="brand">Matéo Busalli<span class="brand-dot">.</span></a>
-            <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
-                <span></span><span></span><span></span>
-            </button>
+            <a href="index.html" class="brand" aria-label="Accueil">
+                <span class="brand-sigil">[MB]</span>
+                <span class="brand-name">Busalli&nbsp;//&nbsp;Matéo</span>
+            </a>
             <nav class="site-nav" id="site-nav">
-                <a href="index.html" data-i18n="nav.home">Accueil</a>
-                <a href="projects.html" class="active" data-i18n="nav.projects">Projets</a>
-                <a href="investigations.html" data-i18n="nav.investigations">Investigations</a>
-                <a href="cv.html" data-i18n="nav.cv">CV</a>
-                <a href="contact.html" data-i18n="nav.contact">Contact</a>
-                <button class="lang-btn" id="lang-btn" aria-label="Changer de langue">EN</button>
+                <a href="index.html"><span class="nav-num">01</span><span data-i18n="nav.home">Accueil</span></a>
+                <a href="projects.html" class="active"><span class="nav-num">02</span><span data-i18n="nav.projects">Projets</span></a>
+                <a href="investigations.html"><span class="nav-num">03</span><span data-i18n="nav.investigations">Investigations</span></a>
+                <a href="cv.html"><span class="nav-num">04</span><span data-i18n="nav.cv">CV</span></a>
+                <a href="contact.html"><span class="nav-num">05</span><span data-i18n="nav.contact">Contact</span></a>
             </nav>
+            <div class="header-tools">
+                <span class="header-clock">Montpellier&nbsp;·&nbsp;<span class="clock-val js-clock">00:00:00</span></span>
+                <button class="term-btn" aria-label="Ouvrir le terminal">&gt;_</button>
+                <button class="lang-btn" aria-label="Changer de langue">EN</button>
+                <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
+                    <span></span><span></span><span></span>
+                </button>
+            </div>
         </div>
     </header>
 
     <main>
         <div class="wrap">
             <section class="page-head">
-                <span class="eyebrow" data-i18n="projects.eyebrow">Réalisations</span>
-                <h1 data-i18n="projects.h1">Projets</h1>
+                <span class="exhibit"><span data-i18n="ui.piece">Pièce nº</span>&nbsp;02&nbsp;·&nbsp;<span data-i18n="projects.eyebrow">Réalisations</span></span>
+                <h1 data-scramble data-i18n="projects.h1">Projets</h1>
                 <p class="lead" data-i18n="projects.lead">Une sélection de projets académiques, personnels et de compétitions, du développement d'outils de sécurité à l'analyse de données et aux hackathons.</p>
             </section>
 
-            <!-- Sécurité & forensic -->
+            <!-- A · Sécurité & forensic -->
             <section class="project-group">
-                <h2 data-i18n="projects.groupSecurity">Sécurité &amp; forensic</h2>
-                <div class="cards">
-                    <article class="card reveal">
-                        <div class="card-top">
-                            <h3 data-i18n="proj.sast.title">Analyseur SAST / DAST agentique</h3>
-                            <span class="card-context" data-i18n="proj.sast.ctx">SEPTEO · 2026</span>
-                        </div>
-                        <p data-i18n="proj.sast.descLong">Outil full stack développé seul en stage : analyse statique et dynamique de code, IA en juge des faux positifs et rapport à deux niveaux de lecture. Chaîne d'intégrité par hachage — le code analysé n'est jamais exécuté ni modifié, uniquement copié.</p>
-                        <div class="tags">
-                            <span class="tag">SAST</span>
-                            <span class="tag">DAST</span>
-                            <span class="tag">DevSecOps</span>
-                            <span class="tag">IA</span>
-                        </div>
-                    </article>
-
-                    <article class="card reveal">
-                        <div class="card-top">
-                            <h3>Sentinel X</h3>
-                            <span class="card-context" data-i18n="proj.sentinel.ctx">Epitech · équipe de 3</span>
-                        </div>
-                        <p data-i18n="proj.sentinel.descLong">Plateforme d'observabilité et de détection d'incidents : collecte et corrélation d'événements avec Wazuh, métriques via Prometheus et tableaux de bord Grafana.</p>
-                        <div class="tags">
-                            <span class="tag">Wazuh</span>
-                            <span class="tag">Prometheus</span>
-                            <span class="tag">Grafana</span>
-                            <span class="tag" data-i18n="proj.sentinel.tag">Détection</span>
+                <div class="group-head reveal">
+                    <span class="group-letter">A</span>
+                    <h2 data-i18n="projects.groupSecurity">Sécurité &amp; forensic</h2>
+                    <span class="group-line"></span>
+                </div>
+                <div class="index-list stagger">
+                    <article class="index-row reveal">
+                        <span class="index-num">001</span>
+                        <div class="index-main">
+                            <h3 data-i18n="proj.sast.title">Analyseur SAST / DAST agentique</h3><span class="index-ctx" data-i18n="proj.sast.ctx">SEPTEO · 2026</span>
+                            <p data-i18n="proj.sast.descLong">Outil full stack développé seul en stage : analyse statique et dynamique de code, IA en juge des faux positifs et rapport à deux niveaux de lecture. Chaîne d'intégrité par hachage : le code analysé n'est jamais exécuté ni modifié, uniquement copié.</p>
+                            <div class="tags">
+                                <span class="tag">SAST</span>
+                                <span class="tag">DAST</span>
+                                <span class="tag">DevSecOps</span>
+                                <span class="tag">IA</span>
+                            </div>
                         </div>
                     </article>
 
-                    <article class="card reveal">
-                        <div class="card-top">
-                            <h3>Hack &amp; Juice</h3>
-                            <span class="card-context">Epitech · CTF</span>
-                        </div>
-                        <p data-i18n="proj.juice.desc">Compétition sur OWASP Juice Shop : 1ᵉʳ de mon campus et 15ᵉ au classement général. Plus de 50 challenges résolus sur 9 catégories OWASP (injections, authentification cassée, exposition de données, crypto…).</p>
-                        <div class="tags">
-                            <span class="tag">OWASP</span>
-                            <span class="tag">Web</span>
-                            <span class="tag">CTF</span>
-                        </div>
-                        <div class="card-links">
-                            <a href="https://github.com/MateoBusalli/Hack-Juice" target="_blank" rel="noopener">GitHub →</a>
+                    <article class="index-row reveal">
+                        <span class="index-num">002</span>
+                        <div class="index-main">
+                            <h3>Sentinel X</h3><span class="index-ctx" data-i18n="proj.sentinel.ctx">Epitech · équipe de 3</span>
+                            <p data-i18n="proj.sentinel.descLong">Plateforme d'observabilité et de détection d'incidents : collecte et corrélation d'événements avec Wazuh, métriques via Prometheus et tableaux de bord Grafana.</p>
+                            <div class="tags">
+                                <span class="tag">Wazuh</span>
+                                <span class="tag">Prometheus</span>
+                                <span class="tag">Grafana</span>
+                                <span class="tag" data-i18n="proj.sentinel.tag">Détection</span>
+                            </div>
                         </div>
                     </article>
 
-                    <article class="card reveal">
-                        <div class="card-top">
-                            <h3 data-i18n="proj.nethunter.title">Multitool Kali NetHunter</h3>
-                            <span class="card-context">OnePlus 6</span>
+                    <article class="index-row reveal">
+                        <span class="index-num">003</span>
+                        <div class="index-main">
+                            <h3>Hack &amp; Juice</h3><span class="index-ctx">Epitech · CTF</span>
+                            <p data-i18n="proj.juice.desc">Compétition sur OWASP Juice Shop : 1ᵉʳ de mon campus et 15ᵉ au classement général. Plus de 50 challenges résolus sur 9 catégories OWASP (injections, authentification cassée, exposition de données, crypto…).</p>
+                            <div class="tags">
+                                <span class="tag">OWASP</span>
+                                <span class="tag">Web</span>
+                                <span class="tag">CTF</span>
+                            </div>
                         </div>
-                        <p data-i18n="proj.nethunter.desc">Transformation d'un OnePlus 6 en plateforme de sécurité mobile : LineageOS, root Magisk, kernel NetHunter et chroot Kali. Scan réseau, Wi-Fi en mode monitor et attaques HID — exclusivement sur mes propres appareils.</p>
-                        <div class="tags">
-                            <span class="tag">Kali Linux</span>
-                            <span class="tag">Android</span>
-                            <span class="tag" data-i18n="proj.nethunter.tag">Réseau</span>
+                        <div class="index-side">
+                            <a href="https://github.com/MateoBusalli/Hack-Juice" target="_blank" rel="noopener" class="index-ext">GitHub ↗</a>
                         </div>
                     </article>
 
-                    <article class="card reveal">
-                        <div class="card-top">
-                            <h3 data-i18n="proj.brute.title">Outil de bruteforce</h3>
-                            <span class="card-context">Python</span>
+                    <article class="index-row reveal">
+                        <span class="index-num">004</span>
+                        <div class="index-main">
+                            <h3 data-i18n="proj.nethunter.title">Multitool Kali NetHunter</h3><span class="index-ctx">OnePlus 6</span>
+                            <p data-i18n="proj.nethunter.desc">Transformation d'un OnePlus 6 en plateforme de sécurité mobile : LineageOS, root Magisk, kernel NetHunter et chroot Kali. Scan réseau, Wi-Fi en mode monitor et attaques HID, exclusivement sur mes propres appareils.</p>
+                            <div class="tags">
+                                <span class="tag">Kali Linux</span>
+                                <span class="tag">Android</span>
+                                <span class="tag" data-i18n="proj.nethunter.tag">Réseau</span>
+                            </div>
                         </div>
-                        <p data-i18n="proj.brute.desc">Outil en Python de découverte de sous-domaines et de noms d'utilisateurs à partir de wordlists, avec une interface en ligne de commande complète.</p>
-                        <div class="tags">
-                            <span class="tag">Python</span>
-                            <span class="tag">CLI</span>
-                            <span class="tag">OSINT</span>
+                    </article>
+
+                    <article class="index-row reveal">
+                        <span class="index-num">005</span>
+                        <div class="index-main">
+                            <h3 data-i18n="proj.brute.title">Outil de bruteforce</h3><span class="index-ctx">Python</span>
+                            <p data-i18n="proj.brute.desc">Outil en Python de découverte de sous-domaines et de noms d'utilisateurs à partir de wordlists, avec une interface en ligne de commande complète.</p>
+                            <div class="tags">
+                                <span class="tag">Python</span>
+                                <span class="tag">CLI</span>
+                                <span class="tag">OSINT</span>
+                            </div>
                         </div>
                     </article>
                 </div>
             </section>
 
-            <!-- Développement & data -->
+            <!-- B · Développement & data -->
             <section class="project-group">
-                <h2 data-i18n="projects.groupDev">Développement &amp; data</h2>
-                <div class="cards">
-                    <article class="card reveal">
-                        <div class="card-top">
-                            <h3>ETodo</h3>
-                            <span class="card-context" data-i18n="proj.etodo.ctx">Full-stack</span>
+                <div class="group-head reveal">
+                    <span class="group-letter">B</span>
+                    <h2 data-i18n="projects.groupDev">Développement &amp; data</h2>
+                    <span class="group-line"></span>
+                </div>
+                <div class="index-list stagger">
+                    <article class="index-row reveal">
+                        <span class="index-num">006</span>
+                        <div class="index-main">
+                            <h3>ETodo</h3><span class="index-ctx" data-i18n="proj.etodo.ctx">Full-stack</span>
+                            <p data-i18n="proj.etodo.desc">Application de gestion de tâches full-stack : authentification JWT, CRUD complet et API REST, le tout conteneurisé avec Docker Compose.</p>
+                            <div class="tags">
+                                <span class="tag">React</span>
+                                <span class="tag">Node.js</span>
+                                <span class="tag">MariaDB</span>
+                                <span class="tag">Docker</span>
+                            </div>
                         </div>
-                        <p data-i18n="proj.etodo.desc">Application de gestion de tâches full-stack : authentification JWT, CRUD complet et API REST, le tout conteneurisé avec Docker Compose.</p>
-                        <div class="tags">
-                            <span class="tag">React</span>
-                            <span class="tag">Node.js</span>
-                            <span class="tag">MariaDB</span>
-                            <span class="tag">Docker</span>
-                        </div>
-                        <div class="card-links">
-                            <a href="https://github.com/MateoBusalli/Etodo" target="_blank" rel="noopener">GitHub →</a>
-                        </div>
-                    </article>
-
-                    <article class="card reveal">
-                        <div class="card-top">
-                            <h3>SNCF Tardis</h3>
-                            <span class="card-context" data-i18n="proj.tardis.ctx">Data / ML</span>
-                        </div>
-                        <p data-i18n="proj.tardis.desc">Analyse des retards de trains et prédiction à partir de données historiques : visualisation, statistiques et modèles de régression (Linear, Random Forest, Gradient Boosting).</p>
-                        <div class="tags">
-                            <span class="tag">Python</span>
-                            <span class="tag">Scikit-Learn</span>
-                            <span class="tag">Streamlit</span>
-                        </div>
-                        <div class="card-links">
-                            <a href="https://github.com/MateoBusalli/Tardis" target="_blank" rel="noopener">GitHub →</a>
+                        <div class="index-side">
+                            <a href="https://github.com/MateoBusalli/Etodo" target="_blank" rel="noopener" class="index-ext">GitHub ↗</a>
                         </div>
                     </article>
 
-                    <article class="card reveal">
-                        <div class="card-top">
-                            <h3 data-i18n="proj.parcoursup.title">Base de données Parcoursup</h3>
-                            <span class="card-context" data-i18n="proj.parcoursup.ctx">SQL / Data</span>
+                    <article class="index-row reveal">
+                        <span class="index-num">007</span>
+                        <div class="index-main">
+                            <h3>SNCF Tardis</h3><span class="index-ctx" data-i18n="proj.tardis.ctx">Data / ML</span>
+                            <p data-i18n="proj.tardis.desc">Analyse des retards de trains et prédiction à partir de données historiques : visualisation, statistiques et modèles de régression (Linear, Random Forest, Gradient Boosting).</p>
+                            <div class="tags">
+                                <span class="tag">Python</span>
+                                <span class="tag">Scikit-Learn</span>
+                                <span class="tag">Streamlit</span>
+                            </div>
                         </div>
-                        <p data-i18n="proj.parcoursup.desc">Base de données rassemblant les statistiques Parcoursup (~36 000 entrées), avec une interface web de tri et de filtrage par critères — réalisée pour mon lycée. Données issues de fichiers .xlsx converties en .csv.</p>
-                        <div class="tags">
-                            <span class="tag">Python</span>
-                            <span class="tag">SQL</span>
-                            <span class="tag">Data</span>
+                        <div class="index-side">
+                            <a href="https://github.com/MateoBusalli/Tardis" target="_blank" rel="noopener" class="index-ext">GitHub ↗</a>
+                        </div>
+                    </article>
+
+                    <article class="index-row reveal">
+                        <span class="index-num">008</span>
+                        <div class="index-main">
+                            <h3 data-i18n="proj.parcoursup.title">Base de données Parcoursup</h3><span class="index-ctx" data-i18n="proj.parcoursup.ctx">SQL / Data</span>
+                            <p data-i18n="proj.parcoursup.desc">Base de données rassemblant les statistiques Parcoursup (~36 000 entrées), avec une interface web de tri et de filtrage par critères, réalisée pour mon lycée. Données issues de fichiers .xlsx converties en .csv.</p>
+                            <div class="tags">
+                                <span class="tag">Python</span>
+                                <span class="tag">SQL</span>
+                                <span class="tag">Data</span>
+                            </div>
                         </div>
                     </article>
                 </div>
             </section>
 
-            <!-- Hackathons & compétitions -->
+            <!-- C · Hackathons & compétitions -->
             <section class="project-group">
-                <h2 data-i18n="projects.groupHackathons">Hackathons &amp; compétitions</h2>
-                <div class="cards">
-                    <article class="card reveal">
-                        <div class="card-top">
-                            <h3>ACT IN SPACE</h3>
-                            <span class="card-context">Cannes · CNES / ESA</span>
-                        </div>
-                        <p data-i18n="proj.actinspace.desc">Hackathon de 24 h organisé par le CNES et l'ESA : conception d'un projet autour des technologies spatiales et pitch devant un jury.</p>
-                        <div class="tags">
-                            <span class="tag" data-i18n="proj.actinspace.tag">Innovation</span>
-                            <span class="tag" data-i18n="common.teamwork">Travail en équipe</span>
+                <div class="group-head reveal">
+                    <span class="group-letter">C</span>
+                    <h2 data-i18n="projects.groupHackathons">Hackathons &amp; compétitions</h2>
+                    <span class="group-line"></span>
+                </div>
+                <div class="index-list stagger">
+                    <article class="index-row reveal">
+                        <span class="index-num">009</span>
+                        <div class="index-main">
+                            <h3>ACT IN SPACE</h3><span class="index-ctx">Cannes · CNES / ESA</span>
+                            <p data-i18n="proj.actinspace.desc">Hackathon de 24 h organisé par le CNES et l'ESA : conception d'un projet autour des technologies spatiales et pitch devant un jury.</p>
+                            <div class="tags">
+                                <span class="tag" data-i18n="proj.actinspace.tag">Innovation</span>
+                                <span class="tag" data-i18n="common.teamwork">Travail en équipe</span>
+                            </div>
                         </div>
                     </article>
 
-                    <article class="card reveal">
-                        <div class="card-top">
-                            <h3>JAM x Papyrus</h3>
-                            <span class="card-context" data-i18n="proj.jam.ctx">Epitech Nice · 2ᵉ place</span>
-                        </div>
-                        <p data-i18n="proj.jam.desc">Game jam récompensée d'une 2ᵉ place : développement d'un platform fighter multijoueur sous Unity, en temps limité et en équipe.</p>
-                        <div class="tags">
-                            <span class="tag">Unity</span>
-                            <span class="tag">C#</span>
-                            <span class="tag" data-i18n="proj.jam.tag">Game dev</span>
+                    <article class="index-row reveal">
+                        <span class="index-num">010</span>
+                        <div class="index-main">
+                            <h3>JAM x Papyrus</h3><span class="index-ctx" data-i18n="proj.jam.ctx">Epitech Nice · 2ᵉ place</span>
+                            <p data-i18n="proj.jam.desc">Game jam récompensée d'une 2ᵉ place : développement d'un platform fighter multijoueur sous Unity, en temps limité et en équipe.</p>
+                            <div class="tags">
+                                <span class="tag">Unity</span>
+                                <span class="tag">C#</span>
+                                <span class="tag" data-i18n="proj.jam.tag">Game dev</span>
+                            </div>
                         </div>
                     </article>
                 </div>
             </section>
         </div>
+
+        <div class="tape" aria-hidden="true"></div>
+        <section class="cta-final">
+            <div class="wrap">
+                <span class="exhibit reveal">Transmission</span>
+                <h2 class="reveal" data-i18n="cta.big">Ouvrons le <span class="acc">prochain dossier</span>.</h2>
+                <div class="hero-actions reveal">
+                    <a href="contact.html" class="btn btn-primary"><span data-i18n="home.ctaContact">Me contacter</span> <span class="arr">→</span></a>
+                    <a href="cv.html" class="btn"><span data-i18n="home.ctaCV">Consulter le CV</span> <span class="arr">→</span></a>
+                </div>
+            </div>
+        </section>
     </main>
 
     <footer class="site-footer">
         <div class="footer-inner">
-            <span data-i18n="footer.copy">© 2026 Matéo Busalli — Montpellier, France</span>
+            <span data-i18n="footer.copy">© 2026 Matéo Busalli · Montpellier, France</span>
+            <span class="term-hint" data-i18n="ui.termHint">appuyez sur <kbd>T</kbd> pour le terminal</span>
             <div class="footer-links">
                 <a href="https://github.com/MateoBusalli" target="_blank" rel="noopener">GitHub</a>
                 <a href="https://www.linkedin.com/in/mateo-busalli" target="_blank" rel="noopener">LinkedIn</a>
                 <a href="mailto:mateo.busalli@epitech.eu">Email</a>
             </div>
+            <div class="footer-hash"><span class="ok">✓</span> <span data-i18n="footer.integrity">sha256(dossier) = vérifié · aucune donnée réelle reproduite · fait main, sans template</span></div>
         </div>
     </footer>
 
     <script src="./js/i18n.js"></script>
     <script src="./js/main.js"></script>
+    <script src="./js/terminal.js"></script>
 </body>
 </html>

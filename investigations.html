@@ -3,42 +3,51 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Investigations OSINT & DFIR de Matéo Busalli — analyses conduites dans un cadre légal et éthique.">
-    <title data-i18n="inv.title">Investigations — Matéo Busalli</title>
+    <meta name="description" content="Investigations OSINT & DFIR de Matéo Busalli : analyses conduites dans un cadre légal et éthique.">
+    <title data-i18n="inv.title">Investigations · Matéo Busalli</title>
     <link rel="icon" href="./images/favicon.svg" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="./css/main.css">
 </head>
-<body>
+<body data-root="./">
+
+    <div class="noise" aria-hidden="true"></div>
 
     <header class="site-header">
         <div class="header-inner">
-            <a href="index.html" class="brand">Matéo Busalli<span class="brand-dot">.</span></a>
-            <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
-                <span></span><span></span><span></span>
-            </button>
+            <a href="index.html" class="brand" aria-label="Accueil">
+                <span class="brand-sigil">[MB]</span>
+                <span class="brand-name">Busalli&nbsp;//&nbsp;Matéo</span>
+            </a>
             <nav class="site-nav" id="site-nav">
-                <a href="index.html" data-i18n="nav.home">Accueil</a>
-                <a href="projects.html" data-i18n="nav.projects">Projets</a>
-                <a href="investigations.html" class="active" data-i18n="nav.investigations">Investigations</a>
-                <a href="cv.html" data-i18n="nav.cv">CV</a>
-                <a href="contact.html" data-i18n="nav.contact">Contact</a>
-                <button class="lang-btn" id="lang-btn" aria-label="Changer de langue">EN</button>
+                <a href="index.html"><span class="nav-num">01</span><span data-i18n="nav.home">Accueil</span></a>
+                <a href="projects.html"><span class="nav-num">02</span><span data-i18n="nav.projects">Projets</span></a>
+                <a href="investigations.html" class="active"><span class="nav-num">03</span><span data-i18n="nav.investigations">Investigations</span></a>
+                <a href="cv.html"><span class="nav-num">04</span><span data-i18n="nav.cv">CV</span></a>
+                <a href="contact.html"><span class="nav-num">05</span><span data-i18n="nav.contact">Contact</span></a>
             </nav>
+            <div class="header-tools">
+                <span class="header-clock">Montpellier&nbsp;·&nbsp;<span class="clock-val js-clock">00:00:00</span></span>
+                <button class="term-btn" aria-label="Ouvrir le terminal">&gt;_</button>
+                <button class="lang-btn" aria-label="Changer de langue">EN</button>
+                <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
+                    <span></span><span></span><span></span>
+                </button>
+            </div>
         </div>
     </header>
 
     <main>
         <div class="wrap">
             <section class="page-head">
-                <span class="eyebrow" data-i18n="inv.eyebrow">OSINT · DFIR</span>
-                <h1 data-i18n="inv.h1">Investigations</h1>
+                <span class="exhibit"><span data-i18n="ui.piece">Pièce nº</span>&nbsp;03&nbsp;·&nbsp;<span data-i18n="inv.eyebrow">OSINT · DFIR</span></span>
+                <h1 data-scramble data-i18n="inv.h1">Investigations</h1>
                 <p class="lead" data-i18n="inv.lead">Analyses de fuites et d'incidents, documentées de bout en bout : vecteur d'attaque, indicateurs techniques, hypothèses et plan de remédiation.</p>
             </section>
 
-            <div class="note">
+            <div class="note reveal">
                 <span>⚠</span>
                 <p data-i18n="inv.disclaimer">Toutes les investigations sont menées dans le cadre strict du droit français et des pratiques OSINT éthiques. Aucun accès non autorisé ni technique d'exploitation n'est employé. Ce travail est réalisé à des fins de recherche académique et de sécurité défensive.</p>
             </div>
@@ -46,7 +55,7 @@
             <section class="project-group" style="padding-top: 1rem;">
                 <a href="investigations/epitech-leak-jan2026.html" class="case-card reveal">
                     <div class="case-card-head">
-                        <h2 data-i18n="inv.epitech.title">Fuite de données Epitech — janvier 2026</h2>
+                        <h2 data-i18n="inv.epitech.title">Fuite de données Epitech · janvier 2026</h2>
                         <span class="badge badge-ok" data-i18n="inv.statusDone">Analyse terminée</span>
                         <span class="badge" data-i18n="inv.academic">Recherche académique</span>
                     </div>
@@ -69,24 +78,38 @@
                             <dd>5,4 Mo</dd>
                         </div>
                     </dl>
-                    <span class="card-cta" data-i18n="common.readCase">Lire l'analyse →</span>
+                    <span class="card-cta"><span data-i18n="common.readCase">Lire l'analyse</span> <span class="arr">→</span></span>
                 </a>
             </section>
         </div>
+
+        <div class="tape" aria-hidden="true"></div>
+        <section class="cta-final">
+            <div class="wrap">
+                <span class="exhibit reveal">Transmission</span>
+                <h2 class="reveal" data-i18n="cta.big">Ouvrons le <span class="acc">prochain dossier</span>.</h2>
+                <div class="hero-actions reveal">
+                    <a href="contact.html" class="btn btn-primary"><span data-i18n="home.ctaContact">Me contacter</span> <span class="arr">→</span></a>
+                </div>
+            </div>
+        </section>
     </main>
 
     <footer class="site-footer">
         <div class="footer-inner">
-            <span data-i18n="footer.copy">© 2026 Matéo Busalli — Montpellier, France</span>
+            <span data-i18n="footer.copy">© 2026 Matéo Busalli · Montpellier, France</span>
+            <span class="term-hint" data-i18n="ui.termHint">appuyez sur <kbd>T</kbd> pour le terminal</span>
             <div class="footer-links">
                 <a href="https://github.com/MateoBusalli" target="_blank" rel="noopener">GitHub</a>
                 <a href="https://www.linkedin.com/in/mateo-busalli" target="_blank" rel="noopener">LinkedIn</a>
                 <a href="mailto:mateo.busalli@epitech.eu">Email</a>
             </div>
+            <div class="footer-hash"><span class="ok">✓</span> <span data-i18n="footer.integrity">sha256(dossier) = vérifié · aucune donnée réelle reproduite · fait main, sans template</span></div>
         </div>
     </footer>
 
     <script src="./js/i18n.js"></script>
     <script src="./js/main.js"></script>
+    <script src="./js/terminal.js"></script>
 </body>
 </html>
