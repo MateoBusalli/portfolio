@@ -369,42 +369,6 @@ body.has-cursor .cursor-ring { display: block; }
     .site-nav a:hover { color: var(--accent); }
 }
 
-/* ── Séquence de boot ─────────────────────────────────────── */
-
-.boot {
-    position: fixed;
-    inset: 0;
-    z-index: 5000;
-    background: #0a0908;
-    display: flex;
-    align-items: flex-end;
-    padding: clamp(1.5rem, 5vw, 4rem);
-    transition: transform 0.65s var(--ease-expo);
-}
-
-.boot.done { transform: translateY(-101%); }
-
-.boot-log {
-    font-family: var(--font-mono);
-    font-size: clamp(0.68rem, 1.6vw, 0.8rem);
-    line-height: 1.9;
-    color: var(--ink-dim);
-    white-space: pre-wrap;
-}
-
-.boot-log .ok { color: var(--ok); }
-.boot-log .acc { color: var(--accent); }
-
-.boot-skip {
-    position: absolute;
-    top: 1.5rem; right: 1.5rem;
-    font-family: var(--font-mono);
-    font-size: 0.65rem;
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
-    color: var(--ink-faint);
-}
-
 /* ── Transition de page ───────────────────────────────────── */
 
 .wipe {
@@ -1797,7 +1761,7 @@ a.channel:hover .channel-value { color: var(--accent); }
 }
 
 .form-card::before {
-    content: 'TRANSMISSION · CHIFFRÉE DE PRÉFÉRENCE';
+    content: 'FORMULAIRE DE CONTACT';
     display: block;
     font-family: var(--font-mono);
     font-size: 0.6rem;
@@ -2009,7 +1973,7 @@ textarea { resize: vertical; min-height: 140px; }
 
 /* Textes générés en CSS · variante EN */
 :root[lang="en"] .note::before { content: 'NOTICE'; }
-:root[lang="en"] .form-card::before { content: 'TRANSMISSION · ENCRYPTED PREFERRED'; }
+:root[lang="en"] .form-card::before { content: 'CONTACT FORM'; }
 
 /* ── Surfaces sombres (pièces numériques dans le dossier) ──
    Terminal, bloc de code et boot restent noirs : les variables du
@@ -2039,10 +2003,6 @@ textarea { resize: vertical; min-height: 140px; }
 .term-close:hover { color: #e05a42; }
 .term-backdrop { background: rgba(5, 4, 3, 0.55); }
 
-.boot-log { color: #b8b09e; }
-.boot-log .ok { color: #6cc784; }
-.boot-log .acc { color: #e05a42; }
-.boot-skip { color: #6f6757; }
 
 /* ── Reduced motion ───────────────────────────────────────── */
 
@@ -2057,5 +2017,4 @@ textarea { resize: vertical; min-height: 140px; }
     .redact { background-size: 0% 100%; color: inherit; }
     .noise { display: none; }
     .marquee-track { animation: none; }
-    .boot { display: none !important; }
 }
