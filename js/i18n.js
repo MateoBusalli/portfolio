@@ -17,21 +17,20 @@
         'common.readCase': 'Read the analysis',
         'common.teamwork': 'Teamwork',
 
-        // UI / habillage dossier
-        'ui.caseNo': 'Case file № MB-2027',
-        'ui.status': 'Status: active',
-        'ui.piece': 'Exhibit №',
-        'ui.scroll': 'Scroll the case file',
+        // UI / habillage
+        'ui.status': 'Available from April 2027',
+        'ui.scroll': 'Scroll',
         'ui.termHint': 'press <kbd>T</kbd> for the terminal',
-        'hero.subject': 'Subject',
-        'hero.alias': 'Alias',
-        'hero.unit': 'Unit',
-        'hero.clearance': 'File ref.',
+        'hero.role': 'Role',
+        'hero.roleVal': 'Cybersecurity student · Epitech',
+        'hero.focus': 'Focus areas',
         'hero.loc': 'Location',
-        'hero.statusLbl': 'Status',
-        'hero.statusVal': 'Active · internship 2027',
-        'cta.big': 'Let’s open the <span class="acc">next case</span>.',
-        'footer.integrity': 'sha256(case_file) = verified ✓ · no real data reproduced · built by hand, no template',
+        'hero.langs': 'Languages',
+        'hero.avail': 'Availability',
+        'hero.availVal': 'Internship · April 2027',
+        'cta.big': 'Let’s work <span class="acc">together</span>.',
+        'footer.integrity': 'Designed and hand-coded · no framework, no template',
+        'case.kicker': 'Case study · DFIR',
 
         // Accueil
         'home.title': 'Matéo Busalli',

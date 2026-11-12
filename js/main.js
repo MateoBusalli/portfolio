@@ -1,58 +1,10 @@
-/* Interactions globales : boot, curseur réticule, horloge, scramble,
-   révélations au scroll, transitions de page, menu mobile. */
+/* Interactions globales : curseur, horloge, scramble, révélations
+   au scroll, transitions de page, menu mobile. */
 (function () {
     'use strict';
 
     var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var finePointer = window.matchMedia('(pointer: fine)').matches;
-
-    /* ── Séquence de boot (index uniquement, 1× par session) ── */
-    var boot = document.getElementById('boot');
-    if (boot) {
-        var seen = false;
-        try { seen = sessionStorage.getItem('booted') === '1'; } catch (e) {}
-        if (seen || reduceMotion || /[?&]noboot/.test(location.search)) {
-            boot.remove();
-        } else {
-            var lang = 'fr';
-            try { lang = localStorage.getItem('lang') || 'fr'; } catch (e) {}
-            var lines = [
-                { t: 'mb-os v2.7 · console d’investigation', c: 'acc' },
-                { t: 'chargement du dossier MB-2027 .......... <span class="ok">OK</span>' },
-                { t: 'vérification d’intégrité (sha-256) ..... <span class="ok">OK</span>' },
-                { t: 'indexation des pièces ................. <span class="ok">4 trouvées</span>' },
-                { t: lang === 'en' ? 'access granted. welcome, investigator.' : 'accès accordé. bienvenue, enquêteur.', c: 'acc' }
-            ];
-            if (lang === 'en') {
-                lines[0].t = 'mb-os v2.7 · investigation console';
-                lines[1].t = 'loading case file MB-2027 ............. <span class="ok">OK</span>';
-                lines[2].t = 'integrity check (sha-256) ............. <span class="ok">OK</span>';
-                lines[3].t = 'indexing exhibits ..................... <span class="ok">4 found</span>';
-            }
-            var log = boot.querySelector('.boot-log');
-            var i = 0;
-            var closeBoot = function () {
-                boot.classList.add('done');
-                try { sessionStorage.setItem('booted', '1'); } catch (e) {}
-                setTimeout(function () { boot.remove(); }, 700);
-            };
-            var next = function () {
-                if (i >= lines.length) { setTimeout(closeBoot, 350); return; }
-                var div = document.createElement('div');
-                if (lines[i].c) div.className = lines[i].c;
-                div.innerHTML = lines[i].t;
-                log.appendChild(div);
-                i++;
-                setTimeout(next, 170 + Math.random() * 130);
-            };
-            setTimeout(next, 120);
-            boot.addEventListener('click', closeBoot);
-            document.addEventListener('keydown', function esc(e) {
-                closeBoot();
-                document.removeEventListener('keydown', esc);
-            });
-        }
-    }
 
     /* ── Curseur réticule ──────────────────────────────────── */
     if (finePointer && !reduceMotion) {

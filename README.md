@@ -2,7 +2,7 @@
 
 Portfolio personnel présentant mon parcours en cybersécurité : expériences, projets, investigations OSINT/DFIR et CV.
 
-Le site est conçu comme un **dossier d'enquête interactif**, version sombre : noir chaud, encre ivoire, rouge tampon. Séquence de boot, graphe d'analyse de liens animé réagissant à la souris, textes qui se « déchiffrent », pièces numérotées, tampons, et un terminal caché (touche `T`).
+Identité visuelle sombre et éditoriale : noir chaud, encre ivoire, rouge accent, typo poster + mono. Graphe d'analyse de liens animé réagissant à la souris, sections numérotées, micro-interactions soignées, et un terminal caché en easter egg (touche `T`).
 
 ### Accès
 En ligne sur [intelith.com](https://intelith.com/) et [intelith.fr](https://intelith.fr/) (domaine personnel).
@@ -17,7 +17,7 @@ En ligne sur [intelith.com](https://intelith.com/) et [intelith.fr](https://inte
 ### Stack
 - HTML5 / CSS3 (design system maison, un seul `css/main.css`, zéro framework)
 - JavaScript vanilla, zéro dépendance :
-  - `js/main.js` · boot, curseur réticule, scramble, reveals au scroll, transitions de page, horloge, menu
+  - `js/main.js` · curseur, scramble du nom, reveals au scroll, transitions de page, horloge, menu
   - `js/graph.js` · constellation de nœuds façon graphe OSINT (canvas 2D, pseudo-3D)
   - `js/terminal.js` · terminal interactif (commandes bilingues, historique, easter eggs)
   - `js/i18n.js` · bilingue FR/EN
@@ -26,9 +26,8 @@ En ligne sur [intelith.com](https://intelith.com/) et [intelith.fr](https://inte
 
 ### Caractéristiques
 - Responsive, bilingue français / anglais
-- Respect de `prefers-reduced-motion` (animations, canvas et boot désactivés)
+- Respect de `prefers-reduced-motion` (animations et canvas désactivés)
 - Canvas en pause hors écran / onglet masqué
-- `?noboot=1` pour sauter la séquence de boot (debug)
 
 ### Auteur
 **Matéo Busalli**
