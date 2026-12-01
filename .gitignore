@@ -1,0 +1,15 @@
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# dependencies / build output
+node_modules/
+dist/
+.cache/
+
+# local env / secrets
+.env
+.env.*
+*.local
