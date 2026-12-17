@@ -1,0 +1,421 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ════════════════════════════════════════════════════════════
+   MATÉO BUSALLI · PORTFOLIO
+   DA « studio minimal » : noir neutre profond, Inter,
+   accent bleu discret, halos de lumière, radius 8px.
+   Les tokens shadcn sont mappés sur cette palette.
+   ════════════════════════════════════════════════════════════ */
+
+@theme inline {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Tokens maison */
+  --color-faint: var(--faint);
+  --color-line-strong: var(--line-strong);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-accent-soft: var(--accent-text);
+}
+
+/* Thème unique : sombre. */
+:root,
+.dark {
+  --radius: 0.5rem;
+  --background: #0a0a0b;
+  --foreground: #ededef;
+  --card: #111113;
+  --card-foreground: #ededef;
+  --popover: #141416;
+  --popover-foreground: #ededef;
+  --primary: #536be0;
+  --primary-foreground: #ffffff;
+  --secondary: #1a1a1d;
+  --secondary-foreground: #ededef;
+  --muted: #1a1a1d;
+  --muted-foreground: #a0a0a8;
+  --accent: #1d1d21;
+  --accent-foreground: #ededef;
+  --destructive: #e5484d;
+  --destructive-foreground: #ffffff;
+  --border: #232327;
+  --input: #2e2e33;
+  --ring: #677ff2;
+
+  --faint: #7e7e88;
+  --line-strong: #2b2b30;
+  --ok: #3dd68c;
+  --warn: #f0b429;
+
+  /* Bleu clair pour le texte accentué sur fond sombre */
+  --accent-text: #93a5ff;
+}
+
+@layer base {
+  * { border-color: var(--border); }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-optical-sizing: auto;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow-x: hidden;
+  }
+}
+
+::selection { background: rgba(103, 127, 242, 0.35); color: var(--foreground); }
+
+::-webkit-scrollbar { width: 10px; }
+::-webkit-scrollbar-track { background: var(--background); }
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border: 3px solid var(--background);
+  border-radius: 10px;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--faint); }
+
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
+
+/* ── Typo ────────────────────────────────────────────────── */
+
+.display {
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+}
+
+/* Petit libellé au-dessus d'un titre */
+.eyebrow {
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--accent-text);
+}
+
+/* Libellé discret (remplace l'ancien label mono) */
+.label-mono {
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--faint);
+}
+
+.exhibit {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--accent-text);
+}
+
+/* ── Halos de lumière (respiration lente) ────────────────── */
+
+@keyframes glow-breathe {
+  0%, 100% { opacity: 0.75; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+.glow-hero {
+  position: absolute;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 55% 50% at 30% 35%, rgba(103, 127, 242, 0.13), transparent 70%),
+    radial-gradient(ellipse 40% 45% at 75% 60%, rgba(147, 165, 255, 0.06), transparent 70%);
+  animation: glow-breathe 9s ease-in-out infinite;
+}
+
+.glow-section {
+  position: absolute;
+  pointer-events: none;
+  background: radial-gradient(ellipse 50% 60% at 50% 0%, rgba(103, 127, 242, 0.07), transparent 70%);
+  animation: glow-breathe 11s ease-in-out infinite;
+}
+
+/* ── Animations d'entrée (au montage) ────────────────────── */
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(22px); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+@keyframes fade-soft {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Élément qui apparaît au chargement ; décaler via animation-delay */
+.enter {
+  animation: rise 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.enter-fade {
+  animation: fade-soft 1.6s ease-out both;
+}
+
+/* Transition de page (remontage au changement de route) */
+.page-enter {
+  animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ── Révélations au scroll ───────────────────────────────── */
+
+.reveal {
+  opacity: 0;
+  transform: translateY(22px);
+  filter: blur(5px);
+  transition: opacity 0.8s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.8s cubic-bezier(0.22, 1, 0.36, 1),
+              filter 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.reveal.in { opacity: 1; transform: none; filter: none; }
+
+/* Pop du point de timeline quand son bloc se révèle */
+@keyframes dot-pop {
+  0% { transform: scale(0); }
+  65% { transform: scale(1.5); }
+  100% { transform: scale(1); }
+}
+.reveal .tl-dot { transform: scale(0); }
+.reveal.in .tl-dot {
+  animation: dot-pop 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.25s both;
+}
+
+/* ── Spotlight : halo qui suit la souris sur les cartes ──── */
+
+.spotlight { position: relative; overflow: hidden; }
+.spotlight::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  background: radial-gradient(
+    260px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(147, 165, 255, 0.09),
+    transparent 70%
+  );
+}
+.spotlight:hover::after { opacity: 1; }
+
+/* ── Mot rotatif du hero ─────────────────────────────────── */
+
+@keyframes word-in {
+  from { opacity: 0; transform: translateY(0.55em); filter: blur(4px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+.word-swap {
+  display: inline-block;
+  animation: word-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ── Lien à soulignement progressif ──────────────────────── */
+
+.link-grow {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 0% 2px;
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  transition: background-size 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+              color 0.3s ease;
+}
+.link-grow:hover { background-size: 100% 2px; }
+
+/* ── Texte avec reflet lumineux lent ─────────────────────── */
+
+@keyframes shimmer {
+  0% { background-position: 120% 0; }
+  100% { background-position: -120% 0; }
+}
+.shimmer {
+  background: linear-gradient(
+    100deg,
+    var(--foreground) 38%,
+    var(--accent-text) 50%,
+    var(--foreground) 62%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 5.5s ease-in-out infinite;
+}
+
+/* ── Pastille disponibilité ──────────────────────────────── */
+
+@keyframes pulse-dot {
+  0% { box-shadow: 0 0 0 0 rgba(61, 214, 140, 0.4); }
+  70% { box-shadow: 0 0 0 7px rgba(61, 214, 140, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(61, 214, 140, 0); }
+}
+.pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--ok);
+  flex-shrink: 0;
+  animation: pulse-dot 2.4s ease-out infinite;
+}
+
+/* Pilule de statut */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 0.82rem;
+  font-weight: 450;
+  color: var(--muted-foreground);
+}
+
+/* ── Reduced motion ──────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .reveal { opacity: 1; transform: none; filter: none; }
+  .reveal .tl-dot, .reveal.in .tl-dot { transform: scale(1); animation: none; }
+  .enter, .enter-fade, .page-enter, .word-swap { animation: none; }
+  .link-grow { transition: none; }
+  .shimmer { animation: none; color: var(--foreground); background: none; }
+  .spotlight::after { display: none; }
+}
+
+/* Mise en évidence d'une carte ciblée par une ancre (arrivée depuis le graphe) */
+@keyframes anchor-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(103, 127, 242, 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 16px rgba(103, 127, 242, 0);
+  }
+}
+.anchor-hit > * {
+  animation: anchor-pulse 1.5s ease-out 2;
+  border-radius: var(--radius);
+}
+@media (prefers-reduced-motion: reduce) {
+  .anchor-hit > * {
+    animation: none;
+    box-shadow: 0 0 0 2px rgba(103, 127, 242, 0.45);
+  }
+}
+
+/* ─── Surfaces projetées (portails) ─── */
+.portal-surface {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  transform-origin: 0 0;
+  overflow: hidden;
+  opacity: 0;
+  animation: portal-in 0.45s ease 0.08s forwards;
+}
+.portal-surface.is-closing { animation: portal-out 0.25s ease forwards; opacity: 1; }
+/* pas d'arrondi : la surface 3D dessous dépasserait dans les coins */
+.portal-contact { background: #0e1621; animation: portal-cut 0.01s linear 0.08s forwards; }
+@keyframes portal-cut { to { opacity: 1; } }
+.portal-projets { background: #04080d; animation: portal-cut 0.01s linear 0.08s forwards; }
+@keyframes portal-in {
+  from { opacity: 0; filter: brightness(2.2) blur(2px); }
+  to { opacity: 1; filter: none; }
+}
+@keyframes portal-out { to { opacity: 0; filter: brightness(2); } }
+/* bureau Linux du portable */
+/* la fenêtre du terminal jaillit de son icône du dock */
+.laptop-window { transform-origin: -46px 16px; animation: win-in 0.45s cubic-bezier(0.2, 0.9, 0.25, 1) 0.05s both; }
+@keyframes win-in { from { opacity: 0; transform: scale(0.04); } 40% { opacity: 1; } }
+.dock-in { animation: dock-in 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.3) both; }
+@keyframes dock-in { from { opacity: 0; transform: translateX(-30px) scale(0.6); } }
+.desk-icons { animation: fo-desk 0.5s ease 0.3s both; }
+@keyframes fo-desk { from { opacity: 0; transform: translateY(8px); } }
+/* réveil : journal → verrouillage → connexion → bureau */
+.tty-cursor { animation: tty-blink 0.9s steps(1) infinite; }
+@keyframes tty-blink { 50% { opacity: 0; } }
+/* l'écran graphique sort du noir, comme un rétroéclairage qui monte */
+.laptop-lock { animation: lock-in 0.7s ease-out both; transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.5, 0, 0.3, 1); }
+@keyframes lock-in { from { opacity: 0; filter: brightness(0.4); } }
+.laptop-lock.is-open { opacity: 0; transform: scale(1.08); }
+.laptop-clock { transition: transform 0.5s cubic-bezier(0.5, 0, 0.2, 1), opacity 0.4s ease; }
+.laptop-clock.is-up { transform: translateY(-140px) scale(0.55); opacity: 0; }
+.laptop-login { animation: login-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both; }
+@keyframes login-in { from { opacity: 0; transform: translateY(24px); } }
+
+/* téléphone : déverrouillage */
+.phone-glare { background: linear-gradient(115deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.02) 38%, transparent 38.5%); }
+.phone-app { transform: scale(0.9) translateY(30px); opacity: 0.2; transition: transform 0.65s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.5s ease; }
+.phone-app.is-open { transform: none; opacity: 1; }
+.phone-lock {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(153deg, #1e2a78, #7a1f6b);
+  transition: transform 0.65s cubic-bezier(0.65, 0, 0.35, 1);
+}
+.phone-lock.is-up { transform: translateY(-100%); }
+.phone-lock-time { position: absolute; top: 92px; width: 100%; text-align: center; font-size: 108px; font-weight: 300; line-height: 1; }
+.phone-notif {
+  position: absolute;
+  left: 28px;
+  right: 28px;
+  top: 300px;
+  height: 124px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.88);
+  color: #111;
+  transition: transform 0.18s ease, background-color 0.18s ease;
+}
+.phone-notif.is-tapped { transform: scale(0.96); background: rgba(255, 255, 255, 0.97); }
+.phone-tap { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px; border-radius: 50%; background: rgba(0, 0, 0, 0.18); animation: phone-tap 0.5s ease-out forwards; }
+@keyframes phone-tap { to { transform: scale(9); opacity: 0; } }
+.phone-lock-bar { position: absolute; bottom: 14px; left: 50%; width: 120px; height: 5px; margin-left: -60px; border-radius: 3px; background: rgba(255, 255, 255, 0.7); }
+
+.chat-bubble { animation: bubble 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.3) both; transform-origin: bottom left; }
+.chat-bubble.ml-auto { transform-origin: bottom right; }
+@keyframes bubble { from { opacity: 0; transform: scale(0.6) translateY(8px); } }
+.typing-dot { animation: tdot 1s ease-in-out infinite; }
+@keyframes tdot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-4px); opacity: 1; } }
+
+.portal-surface input:focus-visible,
+.portal-surface textarea:focus-visible { outline: none; }
+.laptop-window input:focus, .laptop-window input:focus-visible { outline: none !important; box-shadow: none !important; border: 0; }

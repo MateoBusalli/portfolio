@@ -2,32 +2,35 @@
 
 Portfolio personnel présentant mon parcours en cybersécurité : expériences, projets, investigations OSINT/DFIR et CV.
 
-Identité visuelle sombre et éditoriale : noir chaud, encre ivoire, rouge accent, typo poster + mono. Graphe d'analyse de liens animé réagissant à la souris, sections numérotées, micro-interactions soignées, et un terminal caché en easter egg (touche `T`).
+Identité visuelle « studio minimal » sombre (noir neutre profond, typo Inter, accent bleu discret, halos de lumière), avec une signature technique : le hero est un **graphe d'analyse de liens en 3D** (Three.js), orbitable à la souris, dont les nœuds lumineux sont cliquables et mènent aux sections du site. Un terminal caché reste accessible (touche `T`).
 
 ### Accès
-En ligne sur [intelith.com](https://intelith.com/) et [intelith.fr](https://intelith.fr/) (domaine personnel).
-
-### Pages
-- `index.html` · accueil : présentation, expérience, projets marquants, compétences, formation
-- `projects.html` · projets détaillés (sécurité, développement & data, hackathons)
-- `investigations.html` · investigations, avec l'étude de cas `investigations/epitech-leak-jan2026.html`
-- `cv.html` · CV consultable et téléchargeable
-- `contact.html` · formulaire de contact (Formspree)
+En ligne sur [intelith.com](https://intelith.com/) (GitHub Pages, déployé par Actions à chaque push sur `main`).
 
 ### Stack
-- HTML5 / CSS3 (design system maison, un seul `css/main.css`, zéro framework)
-- JavaScript vanilla, zéro dépendance :
-  - `js/main.js` · curseur, scramble du nom, reveals au scroll, transitions de page, horloge, menu
-  - `js/graph.js` · constellation de nœuds façon graphe OSINT (canvas 2D, pseudo-3D)
-  - `js/terminal.js` · terminal interactif (commandes bilingues, historique, easter eggs)
-  - `js/i18n.js` · bilingue FR/EN
+- **React 19 + TypeScript + Vite** · SPA avec React Router (fallback 404 pour GitHub Pages)
+- **Tailwind CSS 4 + shadcn/ui** · tokens re-thémés sur l'identité maison (`src/index.css`)
+- **Three.js + react-three-fiber + drei** · scène 3D chargée en lazy (chunk séparé, le site ne l'attend pas)
+- Bilingue FR/EN (`src/context/i18n.tsx`), contenu centralisé dans `src/data/portfolio.ts`
 - Formspree pour le formulaire de contact
-- Polices Archivo (variable, axe de largeur) & IBM Plex Mono (Google Fonts)
+
+### Structure
+- `src/pages/` · Accueil (hero 3D), Projets, Investigations (+ étude de cas), CV, Contact
+- `src/components/three/NetworkScene.tsx` · constellation 3D (hubs navigables, impulsions, auto-rotation)
+- `src/components/` · Navbar, Footer, TerminalDialog, Reveal, Scramble, SectionHead, PageShell
+
+### Développement
+```bash
+npm install
+npm run dev       # serveur de développement
+npm run build     # tsc + vite build → dist/
+npm run preview   # prévisualisation du build
+```
 
 ### Caractéristiques
-- Responsive, bilingue français / anglais
-- Respect de `prefers-reduced-motion` (animations et canvas désactivés)
-- Canvas en pause hors écran / onglet masqué
+- Respect de `prefers-reduced-motion` (scène 3D et animations désactivées)
+- Scène en pause hors écran, DPR plafonné, géométries instanciées
+- Responsive ; sur mobile la scène est décorative (le scroll n'est pas détourné)
 
 ### Auteur
 **Matéo Busalli**

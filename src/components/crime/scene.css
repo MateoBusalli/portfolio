@@ -1,0 +1,285 @@
+/* ════════════════════════════════════════════════════════════
+   Scène de crime : HUD + dossiers.
+   Direction : rapport d'expertise. Panneaux plats, angles vifs,
+   filets fins, IBM Plex (Sans Condensed / Mono / Serif). Le jaune
+   est réservé aux numéros de pièces (comme les chevalets 3D).
+   ════════════════════════════════════════════════════════════ */
+
+.cs,
+.cs-tip {
+  --ink: #0c0d0f;
+  --ink-2: #16181b;
+  --panel: rgb(12 13 15 / 0.86);
+  --line: rgb(236 232 223 / 0.13);
+  --line-2: rgb(236 232 223 / 0.3);
+  --paper: #ece8df;
+  --dim: rgb(236 232 223 / 0.58);
+  --faint: rgb(236 232 223 / 0.36);
+  --marker: #f2c230;
+  --red: #c8352a;
+  --f-sans: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --f-serif: "IBM Plex Serif", Georgia, serif;
+  font-family: var(--f-sans);
+  color: var(--paper);
+}
+.cs .mono { font-family: var(--f-mono); }
+.cs .serif { font-family: var(--f-serif); }
+
+/* ─── Apparition : simple, sans flou ─── */
+.cs-rise { animation: cs-rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: var(--d, 0s); }
+@keyframes cs-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes cs-fade { from { opacity: 0; } }
+@keyframes cs-fade-out { to { opacity: 0; } }
+
+/* ─── Repères de cadrage (photo de scène) ─── */
+.cs-frame { position: absolute; inset: 14px; pointer-events: none; }
+.cs-frame i { position: absolute; width: 18px; height: 18px; border: 0 solid var(--line-2); animation: cs-fade 0.8s ease both; animation-delay: var(--d, 0s); }
+.cs-frame i:nth-child(1) { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; }
+.cs-frame i:nth-child(2) { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; }
+.cs-frame i:nth-child(3) { bottom: 0; left: 0; border-bottom-width: 1px; border-left-width: 1px; }
+.cs-frame i:nth-child(4) { bottom: 0; right: 0; border-bottom-width: 1px; border-right-width: 1px; }
+
+/* ─── Libellés ─── */
+.cs-kicker {
+  font: 500 10.5px/1 var(--f-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.cs-num {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  background: var(--marker);
+  color: #141414;
+  font: 600 12px/1 var(--f-mono);
+}
+
+/* ─── Boutons ─── */
+.cs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  color: var(--paper);
+  font: 500 13px/1 var(--f-sans);
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.cs-btn:hover { border-color: var(--line-2); background: var(--ink-2); }
+.cs-btn.icon { width: 32px; padding: 0; }
+.cs :focus-visible { outline: 2px solid var(--marker); outline-offset: 2px; }
+
+.cs-seg { display: inline-flex; height: 32px; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
+.cs-seg > button {
+  min-width: 34px;
+  padding: 0 8px;
+  font: 500 11.5px/1 var(--f-mono);
+  color: var(--faint);
+  transition: color 0.15s, background-color 0.15s;
+}
+.cs-seg > button + button { border-left: 1px solid var(--line); }
+.cs-seg > button:hover { color: var(--paper); }
+.cs-seg > button[data-state="on"] { color: #141414; background: var(--paper); }
+
+.cs-kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  border-radius: 2px;
+  font: 500 10.5px/1 var(--f-mono);
+  color: var(--dim);
+  background: transparent;
+}
+
+/* infobulle shadcn restylée */
+.cs-tip {
+  z-index: 70;
+  padding: 6px 8px;
+  background: var(--paper);
+  color: #141414;
+  border-radius: 2px;
+  font: 500 12px/1 var(--f-sans);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  animation: cs-fade 0.12s ease both;
+}
+.cs-tip .cs-kbd { border-color: rgb(0 0 0 / 0.3); color: #333; }
+
+/* ─── Registre des pièces ─── */
+.cs-log { width: 340px; background: var(--panel); border: 1px solid var(--line); }
+.cs-log-head {
+  display: flex;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.cs-log-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 12px;
+  text-align: left;
+  transition: background-color 0.15s;
+}
+.cs-log-row + .cs-log-row { border-top: 1px solid var(--line); }
+.cs-log-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--marker);
+  transform: scaleY(0);
+  transition: transform 0.18s ease;
+}
+.cs-log-row:hover, .cs-log-row.on { background: rgb(236 232 223 / 0.05); }
+.cs-log-row:hover::before, .cs-log-row.on::before { transform: scaleY(1); }
+.cs-log-row b { font: 600 15px/1.15 var(--f-sans); }
+.cs-log-row small { font: 400 12.5px/1.15 var(--f-sans); color: var(--dim); text-align: right; }
+
+/* ─── Échelle (réglet de photo forensique) ─── */
+.cs-ruler { width: 168px; }
+.cs-ruler .bar {
+  height: 7px;
+  border: 1px solid var(--line-2);
+  background: repeating-linear-gradient(90deg, var(--paper) 0 16px, transparent 16px 32px);
+  opacity: 0.85;
+}
+.cs-ruler .ticks { display: flex; justify-content: space-between; margin-top: 4px; font: 500 9.5px/1 var(--f-mono); color: var(--faint); }
+
+/* ─── Étiquette au survol d'une pièce ─── */
+.cs-tag {
+  display: flex;
+  align-items: stretch;
+  background: var(--paper);
+  color: #141414;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.45);
+  clip-path: polygon(12px 0, 100% 0, 100% 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
+}
+.cs-tag .hole { width: 22px; display: grid; place-items: center; border-right: 1px dashed rgb(0 0 0 / 0.25); }
+.cs-tag .hole::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
+.cs-tag .num { width: 30px; display: grid; place-items: center; background: var(--marker); font: 600 14px/1 var(--f-mono); }
+.cs-tag .body { padding: 7px 12px 8px; }
+.cs-tag .k { font: 500 10px/1 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #6a6760; }
+.cs-tag .v { margin-top: 3px; font: 600 16px/1.1 var(--f-sans); }
+
+/* ─── Mode focus : fiche + dock ─── */
+.cs-chip {
+  position: fixed;
+  left: 16px;
+  top: 16px;
+  z-index: 40;
+  display: flex;
+  align-items: stretch;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  animation: cs-rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s both;
+}
+.cs-chip .num { width: 40px; display: grid; place-items: center; background: var(--marker); color: #141414; font: 600 16px/1 var(--f-mono); }
+.cs-chip .body { padding: 8px 14px 9px; }
+.cs-chip .v { margin-top: 4px; font: 600 18px/1 var(--f-sans); }
+.cs-hint {
+  position: fixed;
+  left: 16px;
+  top: 76px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 400 13px/1 var(--f-sans);
+  color: var(--dim);
+  animation: cs-rise 0.45s ease 0.35s both;
+}
+.cs-hint::before { content: ""; width: 14px; height: 1px; background: var(--line-2); }
+
+.cs-dock {
+  display: flex;
+  align-items: stretch;
+  height: 38px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.cs-dock > * + * { border-left: 1px solid var(--line); }
+.cs-dock button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 38px; padding: 0 10px; color: var(--paper); font: 500 13px/1 var(--f-sans); transition: background-color 0.15s, color 0.15s; }
+.cs-dock button:hover { background: var(--ink-2); }
+.cs-dock .pages { display: flex; align-items: center; gap: 4px; padding: 0 8px; }
+.cs-dock .pages button { min-width: 24px; height: 24px; padding: 0; font: 500 11.5px/1 var(--f-mono); color: var(--faint); border: 1px solid transparent; }
+.cs-dock .pages button:hover { color: var(--paper); border-color: var(--line-2); background: transparent; }
+.cs-dock .pages button.on { background: var(--marker); color: #141414; }
+.cs-dock .count { display: inline-flex; align-items: center; padding: 0 12px; font: 500 11.5px/1 var(--f-mono); color: var(--dim); }
+.cs-dock-wrap {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 70;
+  transform: translateX(-50%);
+  animation: cs-rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) 0.25s both;
+}
+.is-closing.cs-chip, .is-closing.cs-hint, .is-closing.cs-dock-wrap, .is-closing .cs-dock-wrap { animation: cs-fade-out 0.2s ease both; }
+
+/* ─── Chargement : les six scellés ─── */
+.cs-loader { transition: opacity 0.7s ease, visibility 0.7s; }
+.cs-loader.gone { opacity: 0; visibility: hidden; }
+.cs-seals { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.cs-seals span {
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  font: 500 12px/1 var(--f-mono);
+  color: var(--faint);
+  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+}
+.cs-seals span.on { background: var(--marker); border-color: var(--marker); color: #141414; }
+
+@media (max-width: 767px) {
+  .cs-log { width: auto; }
+  .cs-log-row { padding: 7px 10px; grid-template-columns: 22px 1fr; }
+  .cs-log-row small { display: none; }
+  .cs-chip .v { font-size: 15px; }
+  .cs-dock .pages { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs *, .cs *::before { animation-duration: 0.01s !important; animation-delay: 0s !important; }
+}
+
+
+/* ─── Easter egg trouvé : étiquette de scellé qui tombe en haut ─── */
+.cs-egg {
+  position: fixed;
+  left: 50%;
+  top: 18px;
+  z-index: 80;
+  display: flex;
+  max-width: min(460px, calc(100vw - 32px));
+  background: var(--paper);
+  color: #141414;
+  box-shadow: 0 14px 34px rgb(0 0 0 / 0.5);
+  clip-path: polygon(12px 0, 100% 0, 100% 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
+  transform: translateX(-50%);
+  cursor: pointer;
+  animation: cs-egg 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.cs-egg .hole { width: 24px; flex: none; display: grid; place-items: center; background: var(--marker); }
+.cs-egg .hole::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
+.cs-egg .body { padding: 10px 16px 12px; }
+.cs-egg .k { font: 500 10px/1 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #6a6760; }
+.cs-egg .v { margin-top: 5px; font: 600 17px/1.15 var(--f-sans); }
+.cs-egg .x { margin-top: 4px; font: 400 14px/1.4 var(--f-serif); color: #2b2a27; }
+@keyframes cs-egg { from { opacity: 0; transform: translate(-50%, -24px) rotate(-2deg); } }

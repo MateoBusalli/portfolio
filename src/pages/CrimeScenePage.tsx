@@ -1,0 +1,430 @@
+/* Accueil : la pièce en diorama, scène de crime DFIR.
+   Chaque chevalet numéroté ouvre un dossier physique. */
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Navigate } from "react-router-dom"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import { useI18n } from "@/context/i18n"
+import { EVIDENCE, type EvidenceId } from "@/components/crime/evidence"
+import { CABINET_COUNT } from "@/components/crime/cabinet"
+import { isFramed, isPortal } from "@/components/crime/portals"
+import { PortalSurface } from "@/components/crime/PortalSurface"
+import { Dock, EggToast, EvidencePages, EvidenceTag, Key, Loader, OverviewHud, SceneControls } from "@/components/crime/SceneHud"
+import { findEgg, fx } from "@/components/crime/eggs"
+import { CornerUpLeft } from "lucide-react"
+import "@/components/crime/scene.css"
+
+/** sheet : dossier de l'armoire ouvert en livre, contenu collé sur ses pages */
+type View = { id: EvidenceId; kind: "portal" | "scene" | "sheet" }
+
+const CrimeScene = lazy(() => import("@/components/crime/CrimeScene"))
+
+function hasWebGL() {
+  try {
+    const c = document.createElement("canvas")
+    return !!(c.getContext("webgl2") || c.getContext("webgl"))
+  } catch {
+    return false
+  }
+}
+
+export function CrimeScenePage() {
+  const { t, lang } = useI18n()
+  const reduced = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, [])
+  const webgl = useMemo(() => hasWebGL(), [])
+
+  const [hovered, setHovered] = useState<EvidenceId | null>(null)
+  /** gros plan hors registre (coffre-fort) */
+  const [peek, setPeek] = useState<string | null>(null)
+  const peekRef = useRef<string | null>(null)
+  peekRef.current = peek
+  const [focused, setFocused] = useState<EvidenceId | null>(null)
+  const [view, setView] = useState<View | null>(null)
+  /** tiroir de la baie serveur inspecté */
+  const [sub, setSub] = useState<number | null>(null)
+  const subRef = useRef<number | null>(null)
+  subRef.current = sub
+  const [closing, setClosing] = useState(false)
+  const [ready, setReady] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [line, setLine] = useState(0)
+  const timers = useRef<number[]>([])
+  const tip = useRef<HTMLDivElement>(null)
+  const busy = useRef(false)
+  /** action demandée pendant une fermeture : jouée à la fin */
+  const pending = useRef<(() => void) | null>(null)
+  const focusedRef = useRef<EvidenceId | null>(null)
+  focusedRef.current = focused
+  const viewRef = useRef<View | null>(null)
+  viewRef.current = view
+
+  const later = (fn: () => void, ms: number) => {
+    timers.current.push(window.setTimeout(fn, reduced ? 0 : ms))
+  }
+  const clearTimers = () => {
+    timers.current.forEach(clearTimeout)
+    timers.current = []
+  }
+  useEffect(() => clearTimers, [])
+
+  // Écran de chargement : les six pièces sont scellées une à une (~1,3 s)
+  useEffect(() => {
+    if (reduced) {
+      setLine(EVIDENCE.length)
+      return
+    }
+    const iv = window.setInterval(() => setLine((l) => Math.min(l + 1, EVIDENCE.length)), 200)
+    return () => window.clearInterval(iv)
+  }, [reduced])
+  useEffect(() => {
+    if (ready && line >= EVIDENCE.length) {
+      const id = window.setTimeout(() => setLoaded(true), reduced ? 0 : 250)
+      return () => window.clearTimeout(id)
+    }
+  }, [ready, line, reduced])
+
+  /* Ouvrir une pièce : la caméra part d'abord, le contenu suit.
+     - portable, badge, téléphone, serveur : interface collée sur l'objet
+     - disque dur : dossier qui tombe sur la table
+     - armoire : vue plongeante sur le tiroir, on choisit un dossier
+       qui en sort (onArrive) puis s'ouvre */
+  const select = useCallback(
+    (id: EvidenceId) => {
+      if (busy.current) return
+      busy.current = true
+      setHovered(null)
+      setPeek(null)
+      setSub(null)
+      setFocused(id)
+      if (isFramed(id) && !isPortal(id)) {
+        later(() => {
+          setView({ id, kind: "scene" })
+          busy.current = false
+        }, 650)
+      } else if (isPortal(id)) {
+        // le badge se retourne d'abord : le verso n'apparaît qu'une fois posé
+        later(() => {
+          setView({ id, kind: "portal" })
+          busy.current = false
+        }, 650)
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [reduced]
+  )
+
+  /* Armoire : le dossier choisi sort, se pose et s'ouvre en livre (3D).
+     Le contenu est imprimé sur ses papiers : onArrive n'affiche que le dock */
+  const onArrive = useCallback((id: EvidenceId) => {
+    if (focusedRef.current !== id || subRef.current === null) return
+    setView({ id, kind: "sheet" })
+  }, [])
+
+  const pickFolder = useCallback((i: number | null) => {
+    if (busy.current) return
+    setSub(i)
+  }, [])
+
+  /* Ranger (i = null) ou passer à un autre dossier : le contenu s'efface,
+     puis le dossier se referme et retourne au tiroir (3D, à l'envers) */
+  const fileBack = useCallback(
+    (next: number | null = null) => {
+      if (busy.current) return
+      if (viewRef.current?.kind !== "sheet") {
+        setSub(next)
+        return
+      }
+      const id = viewRef.current.id
+      busy.current = true
+      setClosing(true)
+      later(() => {
+        setView({ id, kind: "scene" })
+        setClosing(false)
+        setSub(next)
+        busy.current = false
+      }, 260)
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [reduced]
+  )
+
+  const close = useCallback(
+    (then?: () => void) => {
+      if (!view) {
+        // la caméra est encore en route : on annule simplement
+        clearTimers()
+        busy.current = false
+        if (then) then()
+        else setFocused(null)
+        return
+      }
+      if (busy.current) {
+        if (then) pending.current = then
+        return
+      }
+      busy.current = true
+      pending.current = then ?? null
+      setSub(null)
+      setClosing(true)
+      later(
+        () => {
+          setView(null)
+          setClosing(false)
+          busy.current = false
+          const next = pending.current
+          pending.current = null
+          if (next) next()
+          else setFocused(null)
+        },
+        300
+      )
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [view, reduced]
+  )
+
+  const goto = useCallback(
+    (id: EvidenceId) => {
+      if (focusedRef.current === id) return // déjà ouverte
+      if (focusedRef.current) close(() => select(id))
+      else select(id)
+    },
+    [close, select]
+  )
+
+  const nav = useCallback(
+    (dir: 1 | -1) => {
+      const cur = focusedRef.current
+      if (!cur) return
+      const i = EVIDENCE.findIndex((e) => e.id === cur)
+      goto(EVIDENCE[(i + dir + EVIDENCE.length) % EVIDENCE.length].id)
+    },
+    [goto]
+  )
+
+  // Clavier : 1-6, Échap, flèches
+  useEffect(() => {
+    const KONAMI = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"]
+    let seq: string[] = []
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (document.querySelector("[role=dialog][data-state=open]")) return // terminal ouvert
+      // code Konami (vue d'ensemble) : coupure de courant
+      if (!focusedRef.current) {
+        seq = [...seq, e.key.length === 1 ? e.key.toLowerCase() : e.key].slice(-KONAMI.length)
+        if (seq.join() === KONAMI.join()) {
+          seq = []
+          fx.blackoutUntil = performance.now() + 14000
+          findEgg("konami")
+          return
+        }
+      }
+      if (peekRef.current && e.key === "Escape") {
+        // billet du trench sorti : on le remet d'abord dans la poche
+        if (fx.noteOut) fx.noteOut = false
+        else setPeek(null)
+        return
+      }
+      if (peekRef.current === "case" || peekRef.current === "coat") return
+      // gros plan sur le coffre : le clavier tape le code
+      if (peekRef.current === "safe") {
+        const k = /^[0-9]$/.test(e.key) ? e.key : e.key === "Enter" ? "OK" : e.key === "Backspace" || e.key === "Delete" ? "C" : null
+        if (k) {
+          e.preventDefault()
+          window.dispatchEvent(new CustomEvent("mb:safe-key", { detail: k }))
+        }
+        return
+      }
+      if (e.key === "Escape" && focusedRef.current) {
+        ;(document.activeElement as HTMLElement | null)?.blur?.()
+        // d'abord on range le dossier / repose le tiroir, ensuite on quitte
+        if (subRef.current !== null) {
+          if (focusedRef.current === "parcours" || focusedRef.current === "enquete") fileBack()
+          else setSub(null)
+        } else close()
+        return
+      }
+      // dossier de l'armoire ouvert : les flèches changent de dossier
+      if (focusedRef.current === "parcours" && subRef.current !== null) {
+        const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0
+        if (d) {
+          fileBack((subRef.current + d + CABINET_COUNT) % CABINET_COUNT)
+          return
+        }
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase()
+      if (tag === "input" || tag === "textarea") return
+      const n = Number(e.key)
+      if (n >= 1 && n <= EVIDENCE.length) goto(EVIDENCE[n - 1].id)
+      else if (e.key === "ArrowRight" && focusedRef.current) nav(1)
+      else if (e.key === "ArrowLeft" && focusedRef.current) nav(-1)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [close, goto, nav, fileBack])
+
+  // Infobulle qui suit le pointeur
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (tip.current) tip.current.style.transform = `translate(${e.clientX + 18}px, ${e.clientY + 14}px)`
+    }
+    window.addEventListener("pointermove", onMove)
+    return () => window.removeEventListener("pointermove", onMove)
+  }, [])
+
+  // Pas de défilement sur la scène
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [])
+
+  if (!webgl) return <Navigate to="/profil" replace />
+
+  // armoire et tableau : un dossier physique sort puis s'ouvre en livre
+  const onSub = (i: number | null) =>
+    focusedRef.current === "parcours" || focusedRef.current === "enquete" ? pickFolder(i) : setSub(i)
+  const back = () => {
+    if (subRef.current !== null) {
+      if (focusedRef.current === "parcours" || focusedRef.current === "enquete") fileBack()
+      else setSub(null)
+    } else close()
+  }
+
+  return (
+    <TooltipProvider delayDuration={250}>
+    <div className="cs fixed inset-0 select-none overflow-hidden bg-[var(--ink)]">
+      <Suspense fallback={null}>
+        <CrimeScene
+          hovered={hovered}
+          focused={focused}
+          onHover={setHovered}
+          onSelect={goto}
+          onArrive={onArrive}
+          onBack={back}
+          lang={lang}
+          sub={sub}
+          onSub={onSub}
+          reduced={reduced}
+          playing={loaded}
+          onReady={() => setReady(true)}
+          peek={peek}
+          onPeek={(id) => !focusedRef.current && setPeek(id)}
+        />
+      </Suspense>
+
+      {loaded && (
+        <OverviewHud
+          visible={!focused && !peek}
+          delay={reduced ? 0 : 3.1}
+          hovered={hovered}
+          onHover={setHovered}
+          onOpen={select}
+        />
+      )}
+
+      <EvidenceTag ref={tip} id={hovered} visible={!!hovered && !focused && !peek} />
+      <EggToast />
+
+      {peek && (
+        <>
+          <div className="cs-chip">
+            <span className="num">?</span>
+            <div className="body">
+              <p className="cs-kicker">{t({ fr: "Hors registre", en: "Off the record" })}</p>
+              <p className="v">
+                {peek === "safe" || peek === "safe-in"
+                  ? t({ fr: "Coffre-fort", en: "Safe" })
+                  : peek === "coat"
+                    ? t({ fr: "Portemanteau", en: "Coat rack" })
+                    : t({ fr: "Mallette DFIR", en: "DFIR kit" })}
+              </p>
+            </div>
+          </div>
+          <p className="cs-hint">
+            {peek === "safe"
+              ? t({ fr: "Tapez le code à 4 chiffres (clavier ou touches), puis OK", en: "Enter the 4-digit code (keyboard or keypad), then OK" })
+              : peek === "safe-in"
+                ? t({ fr: "Le coffre est ouvert : notez le flag et citez-le dans votre message", en: "The safe is open: note the flag and quote it in your message" })
+              : peek === "coat"
+                ? t({ fr: "Un billet dépasse de la poche droite : cliquez-le pour le lire, recliquez pour le ranger", en: "A note sticks out of the right pocket: click to read it, click again to put it back" })
+                : t({ fr: "Cliquez la lampe UV (lentille violette) pour la prendre, ou sa découpe pour la reposer", en: "Click the UV lamp (violet lens) to take it, or its slot to put it back" })}
+          </p>
+          <div className="cs-dock-wrap">
+            <div className="cs-dock">
+              <button onClick={() => setPeek(null)}>
+                <CornerUpLeft className="h-3.5 w-3.5" />
+                {t({ fr: "Retour", en: "Back" })}
+                <Key>Esc</Key>
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {(view?.kind === "portal" || view?.kind === "scene") && (
+        <>
+          {view.kind === "portal" && <PortalSurface id={view.id} closing={closing} />}
+          <SceneControls
+            current={view.id}
+            closing={closing}
+            hint={
+              view.id === "competences"
+                ? sub === null
+                  ? t({ fr: "Cliquez un tiroir pour l'inspecter", en: "Click a drawer to inspect it" })
+                  : t({ fr: "Échap pour reposer le tiroir", en: "Esc to put the drawer back" })
+                : view.id === "enquete"
+                  ? sub === null
+                    ? t({ fr: "Cliquez le dossier punaisé pour tous les détails", en: "Click the pinned folder for the full details" })
+                    : undefined
+                  : view.id === "profil"
+                  ? t({ fr: "Cliquez la carte pour la retourner", en: "Click the card to flip it" })
+                  : view.id === "parcours" && sub === null
+                  ? t({ fr: "Un dossier par expérience : cliquez un onglet", en: "One folder per position: click a tab" })
+                  : undefined
+            }
+            onBack={back}
+            onNav={nav}
+            onGoto={goto}
+          />
+        </>
+      )}
+      {view?.kind === "sheet" && view.id === "enquete" && (
+        <div className={`cs-dock-wrap ${closing ? "is-closing" : ""}`}>
+          <Dock
+            onBack={() => fileBack()}
+            backLabel={t({ fr: "Ranger le dossier", en: "Put it back" })}
+            onPrev={() => nav(-1)}
+            onNext={() => nav(1)}
+            prevLabel={t({ fr: "Pièce précédente", en: "Previous exhibit" })}
+            nextLabel={t({ fr: "Pièce suivante", en: "Next exhibit" })}
+          >
+            <EvidencePages current="enquete" onGoto={goto} />
+          </Dock>
+        </div>
+      )}
+      {view?.kind === "sheet" && view.id === "parcours" && sub !== null && (
+        <>
+          <div className={`cs-dock-wrap ${closing ? "is-closing" : ""}`}>
+            <Dock
+              onBack={() => fileBack()}
+              backLabel={t({ fr: "Ranger le dossier", en: "File it back" })}
+              onPrev={() => fileBack((sub - 1 + CABINET_COUNT) % CABINET_COUNT)}
+              onNext={() => fileBack((sub + 1) % CABINET_COUNT)}
+              prevLabel={t({ fr: "Dossier précédent", en: "Previous folder" })}
+              nextLabel={t({ fr: "Dossier suivant", en: "Next folder" })}
+            >
+              <span className="count">
+                {t({ fr: "Dossier", en: "Folder" })} {sub + 1}/{CABINET_COUNT}
+              </span>
+            </Dock>
+          </div>
+        </>
+      )}
+
+      <Loader step={line} gone={loaded} />
+    </div>
+    </TooltipProvider>
+  )
+}

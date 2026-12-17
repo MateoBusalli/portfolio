@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /archives
+
+# Ne pas indexer n'est pas protéger. Les archives restent lisibles
+# pour qui sait où chercher.
