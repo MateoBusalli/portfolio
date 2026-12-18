@@ -528,3 +528,7 @@
   .portal-contact input,
   .portal-contact textarea { font-size: 16px !important; }
 }
+
+/* gestes tactiles sur la scène : glisser = pivoter, pincer = zoomer la pièce
+   (sans ça le navigateur les prend : il fait défiler ou zoome la page) */
+.cs canvas { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

@@ -30,7 +30,7 @@ import { ClockBody, HourHand, MinuteHand } from "./ClockModel"
 import { BadgeHolder, lanyardGeometry, useLanyardTexture } from "./BadgeModel"
 import { AcqScreen, DeskDrawer, UsbStick } from "./CaseProps"
 import { Registry } from "./Registry"
-import { useCompact } from "./useCompact"
+import { isCompact, useCompact } from "./useCompact"
 import { WindowModel } from "./WindowModel"
 import { WindowTapeX } from "./WindowTape"
 import { TapePost } from "./TapePost"
@@ -3786,7 +3786,20 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
       scene.remove(target)
     }
   }, [scene, target])
-  useFrame(({ camera, pointer }, dt) => {
+  // téléphone : pas de curseur pour guider la torche, elle éclaire le centre
+  // de la pièce en dérivant lentement (sinon elle visait n'importe où : pièce noire)
+  const compact = useCompact()
+  useFrame(({ camera, pointer, clock }, dt) => {
+    // téléphone : visée directe au sol, au centre de la pièce, en dérive lente ;
+    // lampe UV en main : la torche suit le doigt (il faut pouvoir balayer le tableau)
+    const drift = compact && !fx.uv
+    // brouillard calé sur la distance de la caméra : sur téléphone elle recule
+    // (~35 m au lieu de ~22) et la pièce se noyait dans le noir
+    if (scene.fog instanceof THREE.Fog) {
+      const camD = camera.position.length()
+      scene.fog.near = Math.max(4, camD - 2)
+      scene.fog.far = camD + 20
+    }
     const tick = shadowTick.current++
     if (tick % (TOUCH ? 2 : 1) === 0) gl.shadowMap.needsUpdate = true
     // grande lumière d'ambiance (toute la pièce, 2048 px) : chaque image pendant
@@ -3797,7 +3810,11 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
     }
     ray.setFromCamera(pointer, camera)
     let best = Infinity
-    for (const { p, ok } of planes) {
+    if (drift) {
+      const t = clock.elapsedTime
+      hit.set(Math.sin(t * 0.23) * 0.9, 0, 0.35 + Math.sin(t * 0.17) * 0.7)
+      best = 1
+    } else for (const { p, ok } of planes) {
       if (!ray.ray.intersectPlane(p, cand) || !ok(cand)) continue
       const d = cand.distanceToSquared(ray.ray.origin)
       if (d < best) {
@@ -3823,7 +3840,10 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
     if (hemi.current) hemi.current.intensity = 0.6 * dim
     if (key.current) key.current.intensity = 1.1 * dim
     if (spot.current) {
-      spot.current.position.set(camera.position.x * 0.45, 5.5, camera.position.z * 0.45)
+      // côté caméra mais à distance fixe de la pièce (~5,8 m) : quand la caméra recule
+      // (téléphone en portrait, dézoom) la torche ne s'éloigne plus hors de portée
+      const cl = Math.hypot(camera.position.x, camera.position.z) || 1
+      spot.current.position.set((camera.position.x / cl) * 5.8, 5.5, (camera.position.z / cl) * 5.8)
       spot.current.target = target
       // on range la lampe torche quand on lit une surface (sinon elle brûle le texte)
       // exception : lampe UV en main devant le tableau, on peut le balayer (code du tiroir)
@@ -3868,8 +3888,13 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
 
 /* ─── Caméra : vol d'entrée, rotation au glisser, zoom sur pièce ── */
 
+/* Fiche du tableau ouverte sur téléphone : cadrage serré sur la fiche (elle vient
+   au centre du tableau, ~0,85 m de large), sinon son texte reste minuscule */
+const BOARD_CARD_PHONE = { w: 0.96, h: 0.62, margin: 1.08, design: 0, dom: false }
+
 function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number | null; peek: string | null }) {
   const { camera, gl, size } = useThree()
+  const compactRig = useCompact()
   const { reduced, t0 } = useContext(Ctx)
   const yaw = useRef(0)
   const pitch = useRef(0)
@@ -4012,7 +4037,9 @@ function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number |
           ? FOLDER_READ
           : subKey
             ? RACK_UNIT
-            : PORTALS[focused!]!
+            : focused === "enquete" && fx.boardCard && compactRig
+              ? BOARD_CARD_PHONE // téléphone : la fiche ouverte remplit l'écran
+              : PORTALS[focused!]!
       anchor.updateWorldMatrix(true, false)
       anchor.getWorldPosition(center)
       anchor.getWorldQuaternion(quat)
@@ -4025,9 +4052,13 @@ function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number |
       const fitW = (spec.w / 2 / (tanH * aspect)) * margin
       let d = Math.max(fitH, fitW)
       let range = 0
-      if (aspect < 1 && fitW > fitH * 1.6) {
-        // trop large pour un écran en portrait : on zoome (au plus ×2,6) et on parcourt au doigt
-        d = Math.max(fitH, fitW / 2.6)
+      const keyNow = peekKey ?? subKey ?? focused
+      // le tableau tient en entier : on touche une fiche pour la lire en grand
+      const readingNow = keyNow === "folder-read" || keyNow === "board-read"
+      if (aspect < 1 && readingNow && fitW > fitH * 1.5) {
+        // texte à lire, trop large pour un écran en portrait : zoom modéré (×1,5 au
+        // plus) et on parcourt au doigt ; les objets, eux, tiennent en entier (fitW)
+        d = Math.max(fitH, fitW / 1.5)
         range = Math.max(0, (spec.w * margin) / 2 - d * tanH * aspect)
       }
       const key = peekKey ?? subKey ?? focused
@@ -4350,7 +4381,8 @@ function Diorama(props: CrimeSceneProps) {
         />
       ))}
       <UVScan focused={focused} />
-      <Dust count={70} />
+      {/* moins de particules sur téléphone : à cette taille d'écran elles grésillent */}
+      <Dust count={isCompact() ? 30 : 70} />
     </group>
   )
 }
@@ -4501,9 +4533,13 @@ function Ready({ onReady, playing, t0 }: { onReady?: () => void; playing: boolea
 
 export default function CrimeScene(props: CrimeSceneProps) {
   const t0 = useRef(props.reduced ? 0 : Infinity)
-  const mobile = typeof window !== "undefined" && window.innerWidth < 768
+  const mobile = isCompact()
+  // téléphones : écrans à 2-3x, on monte la définition (net) sans dépasser 2 ;
+  // si ça rame, on redescend par paliers au lieu de tomber d'un coup à 1
+  const dprMax = mobile ? Math.min(2, Math.max(1.5, window.devicePixelRatio || 1)) : 1.5
+  const dprMin = mobile ? 1.3 : 1
   // définition plafonnée, et abaissée si la machine n'arrive pas à suivre
-  const [dpr, setDpr] = useState(mobile ? 1.25 : 1.5)
+  const [dpr, setDpr] = useState(dprMax)
   useEffect(() => {
     document.body.style.cursor = props.hovered ? "pointer" : ""
     return () => {
@@ -4521,6 +4557,10 @@ export default function CrimeScene(props: CrimeSceneProps) {
       frameloop={props.playing ? "always" : "never"}
       camera={{ fov: 30, near: 0.1, far: 80, position: [20, 18, 20] }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
+      // téléphones : écrans plus petits et souvent moins lumineux, la pièce y paraissait trop sombre
+      onCreated={({ gl }) => {
+        gl.toneMappingExposure = mobile ? 1.4 : 1
+      }}
       onPointerMissed={() => {
         props.onHover(null)
         if (props.focused) props.onBack?.()
@@ -4531,15 +4571,19 @@ export default function CrimeScene(props: CrimeSceneProps) {
       <Ctx.Provider value={{ reduced: props.reduced, t0 }}>
         <color attach="background" args={["#06070a"]} />
         <fog attach="fog" args={["#06070a", 20, 42]} />
-        <PerformanceMonitor onDecline={() => setDpr(1)} />
+        <PerformanceMonitor
+          onDecline={() => setDpr((d) => Math.max(dprMin, +(d - 0.25).toFixed(2)))}
+          onIncline={() => setDpr((d) => Math.min(dprMax, +(d + 0.25).toFixed(2)))}
+        />
         <Rig focused={props.focused} sub={props.sub} peek={props.peek} />
         <Lights focused={props.focused} peek={props.peek} />
         <Selection>
           <EffectComposer multisampling={mobile ? 0 : 2} autoClear={false}>
             <Outline blur visibleEdgeColor={0xffd43b} hiddenEdgeColor={0xffd43b} edgeStrength={6} width={1200} />
             <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.2} intensity={0.9} />
-            <Noise opacity={0.045} />
-            <Vignette offset={0.25} darkness={0.75} />
+            {/* grain : sur un petit écran il se lit comme du bruit, on l'enlève */}
+            <Noise opacity={mobile ? 0 : 0.045} />
+            <Vignette offset={0.25} darkness={mobile ? 0.45 : 0.75} />
           </EffectComposer>
           <Diorama {...props} />
         </Selection>

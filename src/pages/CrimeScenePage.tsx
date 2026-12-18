@@ -81,6 +81,16 @@ export function CrimeScenePage() {
     return () => window.clearTimeout(id)
   }, [loaded])
 
+  // iOS Safari ignore parfois touch-action sur le pincement : on l'empêche de
+  // zoomer la page quand le geste démarre sur la scène 3D (le pincement zoome la pièce)
+  useEffect(() => {
+    const block = (e: Event) => {
+      if ((e.target as HTMLElement | null)?.closest?.("canvas")) e.preventDefault()
+    }
+    document.addEventListener("gesturestart", block, { passive: false })
+    return () => document.removeEventListener("gesturestart", block)
+  }, [])
+
   // Liens imprimés sur les dossiers 3D
   useEffect(() => {
     const on = (e: Event) => {
