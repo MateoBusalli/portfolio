@@ -5,7 +5,7 @@ Portfolio personnel présentant mon parcours en cybersécurité : expériences, 
 Identité visuelle « studio minimal » sombre (noir neutre profond, typo Inter, accent bleu discret, halos de lumière), avec une signature technique : le hero est un **graphe d'analyse de liens en 3D** (Three.js), orbitable à la souris, dont les nœuds lumineux sont cliquables et mènent aux sections du site. Un terminal caché reste accessible (touche `T`).
 
 ### Accès
-En ligne sur [intelith.com](https://intelith.com/) (GitHub Pages, déployé par Actions à chaque push sur `main`).
+En ligne sur [mateobusalli.fr](https://mateobusalli.fr/) (GitHub Pages, déployé par Actions à chaque push sur `main`).
 
 ### Stack
 - **React 19 + TypeScript + Vite** · SPA avec React Router (fallback 404 pour GitHub Pages)
