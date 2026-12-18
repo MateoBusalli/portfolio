@@ -88,6 +88,7 @@ export function Registry({
   useEffect(() => () => sheet.dispose(), [sheet])
   const [hot, setHot] = useState<number | null>(null)
   const swing = useRef<THREE.Group>(null)
+  const sway = useRef(1)
   const reading = () => fx.peek === "registry"
   // liseré jaune qui s'allume brièvement, en fondu, pour signaler qu'on peut cliquer ;
   // il s'arrête une fois le registre ouvert
@@ -128,9 +129,11 @@ export function Registry({
     onPeek("registry")
   }
   // il pend à une ficelle : léger balancement
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, dt) => {
     const t = clock.elapsedTime
-    if (swing.current) swing.current.rotation.z = Math.sin(t * 0.9) * 0.025
+    // balancement coupé quand on le lit : la caméra le cadre et tanguerait avec
+    sway.current = THREE.MathUtils.damp(sway.current, reading() ? 0 : 1, 3, dt)
+    if (swing.current) swing.current.rotation.z = Math.sin(t * 0.9) * 0.025 * sway.current
     // « bip, biiip… pause » toutes les 2,4 s : chaque bip est une onde qui part
     // vers l'extérieur en s'effaçant, comme les anneaux des chevalets
     const live = fx.idle && !fx.peek && !seen.current && t > 7
