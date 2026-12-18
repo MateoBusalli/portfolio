@@ -3,12 +3,11 @@
    Styles : scene.css (.cs-*). */
 import { forwardRef, useEffect, useState } from "react"
 import { ArrowLeft, ArrowRight, CornerUpLeft } from "lucide-react"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useI18n } from "@/context/i18n"
 import { PROFILE } from "@/data/portfolio"
 import { EVIDENCE, evidenceById, type EvidenceId } from "./evidence"
-import { EGG_COUNT, EGGS, foundEggs, type EggId } from "./eggs"
+import { BLACKOUT_MS, EGG_COUNT, EGGS, foundEggs, type EggId } from "./eggs"
+import { FRAGMENTS, IMAGE_HASH, caseState, fragCount, useCase, type CaseState } from "./investigation"
 
 const pad = (n: number) => String(n).padStart(2, "0")
 const d = (s: number) => ({ "--d": `${s}s` }) as React.CSSProperties
@@ -17,16 +16,16 @@ export function Key({ children }: { children: React.ReactNode }) {
   return <kbd className="cs-kbd">{children}</kbd>
 }
 
-/** Bouton avec infobulle (shadcn Tooltip) */
+/** Bouton avec infobulle (CSS seul : survol ou focus clavier) */
 export function Tip({ label, k, children }: { label: string; k?: string; children: React.ReactElement }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side="bottom" sideOffset={6} className="cs-tip [&>svg]:hidden">
+    <span className="cs-tipw">
+      {children}
+      <span className="cs-tip" role="tooltip">
         {label}
         {k && <Key>{k}</Key>}
-      </TooltipContent>
-    </Tooltip>
+      </span>
+    </span>
   )
 }
 
@@ -48,7 +47,11 @@ export function OverviewHud({
   const { t, lang, toggleLang } = useI18n()
   const at = (s: number) => d(delay + s)
   return (
-    <div className={`pointer-events-none absolute inset-0 transition-opacity duration-300 ${visible ? "opacity-100" : "opacity-0"}`}>
+    <div
+      inert={!visible}
+      aria-hidden={!visible}
+      className={`cs-overview pointer-events-none absolute inset-0 transition-opacity duration-300 ${visible ? "opacity-100" : "opacity-0 is-hidden"}`}
+    >
       <div className="cs-frame">
         <i style={at(0)} />
         <i style={at(0.05)} />
@@ -61,7 +64,7 @@ export function OverviewHud({
           <span className="inline-block h-[7px] w-[7px] bg-[var(--red)]" />
           {t({ fr: "Dossier 26-MB · scène figée à 03:14", en: "Case 26-MB · scene frozen at 03:14" })}
         </p>
-        <h1 className="cs-rise mt-3 text-[2.1rem] font-semibold leading-none tracking-[-0.01em] sm:text-[3.4rem]" style={at(0.08)}>
+        <h1 className="cs-title cs-rise mt-3 text-[2.1rem] font-semibold leading-none tracking-[-0.01em] sm:text-[3.4rem]" style={at(0.08)}>
           {PROFILE.name}
         </h1>
         <p className="cs-rise mt-2 text-[15px] text-[var(--dim)] sm:text-[17px]" style={at(0.16)}>
@@ -72,43 +75,40 @@ export function OverviewHud({
       </header>
 
       <nav className="cs-rise pointer-events-auto absolute right-5 top-6 flex items-center gap-2 sm:right-9 sm:top-8" style={at(0.24)}>
-        <ToggleGroup
-          type="single"
-          value={lang}
-          onValueChange={(v) => v && v !== lang && toggleLang()}
-          className="cs-seg rounded-[2px]"
-          aria-label={t({ fr: "Langue", en: "Language" })}
-        >
-          <ToggleGroupItem value="fr" className="h-full rounded-none">FR</ToggleGroupItem>
-          <ToggleGroupItem value="en" className="h-full rounded-none">EN</ToggleGroupItem>
-        </ToggleGroup>
+        <div className="cs-seg rounded-[2px]" role="group" aria-label={t({ fr: "Langue", en: "Language" })}>
+          {(["fr", "en"] as const).map((l) => (
+            <button
+              key={l}
+              type="button"
+              className="h-full rounded-none"
+              data-state={lang === l ? "on" : "off"}
+              aria-pressed={lang === l}
+              onClick={() => l !== lang && toggleLang()}
+            >
+              {l.toUpperCase()}
+            </button>
+          ))}
+        </div>
       </nav>
 
-      <aside className="cs-rise pointer-events-auto absolute bottom-6 left-5 right-5 sm:bottom-8 sm:left-9 sm:right-auto" style={at(0.32)}>
-        <div className="cs-log">
-          <div className="cs-log-head">
-            <span className="cs-kicker">{t({ fr: "Registre des pièces", en: "Evidence log" })}</span>
-            <span className="cs-kicker text-[var(--faint)]">06</span>
-          </div>
-          <div className="grid grid-cols-2 sm:block">
-            {EVIDENCE.map((ev) => (
-              <button
-                key={ev.id}
-                onClick={() => onOpen(ev.id)}
-                onPointerEnter={() => onHover(ev.id)}
-                onPointerLeave={() => onHover(null)}
-                className={`cs-log-row ${hovered === ev.id ? "on" : ""}`}
-              >
-                <span className="cs-num">{ev.n}</span>
-                <b>{t(ev.label)}</b>
-                <small>{t(ev.item)}</small>
-              </button>
-            ))}
-          </div>
-        </div>
-      </aside>
 
-      <div className="cs-rise absolute bottom-8 right-9 hidden flex-col items-end gap-3 md:flex" style={at(0.45)}>
+      {/* registre des pièces : dans la scène (porte-bloc du poteau avant gauche) ;
+          liste invisible gardée pour le clavier et les lecteurs d'écran */}
+      <nav className="sr-only" aria-label={t({ fr: "Registre des pièces", en: "Evidence log" })}>
+        {EVIDENCE.map((ev) => (
+          <button
+            key={ev.id}
+            className="pointer-events-auto"
+            onClick={() => onOpen(ev.id)}
+            onFocus={() => onHover(ev.id)}
+            onBlur={() => onHover(hovered === ev.id ? null : hovered)}
+          >
+            {ev.n}. {t(ev.label)} ({t(ev.item)})
+          </button>
+        ))}
+      </nav>
+
+      <div className="cs-help cs-rise absolute bottom-8 right-9 hidden flex-col items-end gap-3 md:flex" style={at(0.45)}>
         <div className="flex items-center gap-4 text-[13px] text-[var(--dim)]">
           <span className="flex items-center gap-2">
             <Key>1</Key>
@@ -263,29 +263,75 @@ export function SceneControls({
   )
 }
 
-/* ─── Chargement : les six pièces sont mises sous scellés ─── */
+/* ─── Chargement : acquisition forensique de la scène ───
+   Une image disque est prise (une piste par pièce), le SHA-256 se calcule en
+   direct ; quand tout est chargé l'empreinte est vérifiée, puis l'écran
+   « monte » l'image : il s'écrase en une ligne de lumière qui s'ouvre sur la scène. */
+const HASH = IMAGE_HASH // la même empreinte que l'image de la clé USB (enquête 26-MB)
+const HEX = "0123456789abcdef"
 
-export function Loader({ step, gone }: { step: number; gone: boolean }) {
+export function Loader({ step, ready, gone }: { step: number; ready: boolean; gone: boolean }) {
   const { t } = useI18n()
-  const cur = EVIDENCE[Math.min(step, EVIDENCE.length) - 1]
+  const total = EVIDENCE.length
+  // avancement affiché : lissé, bloqué à 96 % tant que la scène n'est pas prête
+  const [pct, setPct] = useState(0)
+  const [noise, setNoise] = useState("")
+  const target = Math.min(step / total, ready ? 1 : 0.96)
+  useEffect(() => {
+    if (gone) return // scène affichée : on arrête de calculer
+    let raf = 0
+    let last = performance.now()
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000)
+      last = now
+      setPct((p) => (Math.abs(target - p) < 0.002 ? target : p + (target - p) * (1 - Math.exp(-9 * dt))))
+      setNoise(Array.from({ length: 64 }, () => HEX[(Math.random() * 16) | 0]).join(""))
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [target, gone])
+  const done = pct >= 0.999
+  const known = Math.floor(pct * 64)
+  const hash = done ? HASH : HASH.slice(0, known) + noise.slice(known)
+  const BAR = 28
+  const filled = Math.round(pct * BAR)
+  const speed = done ? "0.00" : (1.1 + Math.sin(pct * 23) * 0.18).toFixed(2)
+  const file = (i: number) => `${EVIDENCE[i].id}.e01`
   return (
-    <div className={`cs-loader absolute inset-0 z-50 grid place-items-center bg-[var(--ink)] ${gone ? "gone" : ""}`}>
-      <div className="w-[300px]">
-        <p className="cs-kicker">{t({ fr: "Dossier 26-MB", en: "Case 26-MB" })}</p>
-        <p className="mt-2 text-[22px] font-semibold">{t({ fr: "Mise sous scellés", en: "Sealing the evidence" })}</p>
-        <div className="cs-seals mt-5">
-          {EVIDENCE.map((e, i) => (
-            <span key={e.id} className={i < step ? "on" : ""}>
-              {e.n}
-            </span>
-          ))}
-        </div>
-        <div className="mt-3 flex justify-between font-[family-name:var(--f-mono)] text-[11px] text-[var(--dim)]">
-          <span>{cur ? t(cur.item) : "…"}</span>
-          <span>
-            {pad(Math.min(step, EVIDENCE.length))}/{pad(EVIDENCE.length)}
+    <div className={`cs-loader absolute inset-0 z-50 grid place-items-center bg-[var(--ink)] ${gone ? "gone" : ""}`} aria-busy={!gone}>
+      <div className="cs-acq w-[min(440px,calc(100vw-32px))]">
+        <p className="cs-kicker">{t({ fr: "Dossier 26-MB · acquisition", en: "Case 26-MB · acquisition" })}</p>
+        <pre className="cs-acq-term" aria-hidden>
+          <span className="p">$</span> dc3dd if=/dev/sdb of=26-MB.img hash=sha256{"\n"}
+          {EVIDENCE.map((e, i) => {
+            const st = i < step ? "ok" : i === step ? "run" : "wait"
+            return (
+              <span key={e.id} className={`row ${st}`}>
+                [{pad(i + 1)}] {file(i).padEnd(18, " ")}
+                {st === "ok" ? "OK" : st === "run" ? t({ fr: "lecture", en: "reading" }) : "··"}
+                {"\n"}
+              </span>
+            )
+          })}
+          {"\n"}
+          <span className="bar">{"█".repeat(filled)}</span>
+          <span className="rest">{"░".repeat(BAR - filled)}</span> {String(Math.round(pct * 100)).padStart(3, " ")} %{"  "}
+          <span className="dim">{speed} GB/s</span>
+          {"\n"}
+          <span className="dim">sha256 </span>
+          <span className={done ? "hash ok" : "hash"}>
+            {hash.slice(0, 32)}
+            {"\n       "}
+            {hash.slice(32)}
           </span>
-        </div>
+        </pre>
+        <p className={`cs-acq-verdict ${done ? "on" : ""}`}>
+          <span className="dot" />
+          {done
+            ? t({ fr: "Empreinte vérifiée · image intègre", en: "Hash verified · image intact" })
+            : t({ fr: "Calcul de l'empreinte…", en: "Computing hash…" })}
+        </p>
       </div>
     </div>
   )
@@ -322,7 +368,7 @@ export function EggToast() {
       if (EGGS[d.id].silent) return
       setEgg({ ...d, key: Date.now() })
       window.clearTimeout(timer)
-      timer = window.setTimeout(() => setEgg(null), 6500)
+      timer = window.setTimeout(() => setEgg(null), d.fresh ? 6500 : 3500)
     }
     window.addEventListener("mb:egg", on)
     return () => {
@@ -333,16 +379,133 @@ export function EggToast() {
   if (!egg) return null
   const e = EGGS[egg.id]
   return (
-    <div key={egg.key} className="cs-egg" role="status" onClick={() => setEgg(null)}>
-      <span className="hole" />
+    <div
+      key={egg.key}
+      className="cs-egg"
+      role="status"
+      onClick={() => setEgg(null)}
+      style={{ "--dur": egg.fresh ? "6.5s" : "3.5s" } as React.CSSProperties}
+    >
       <div className="body">
         <p className="k">
-          Easter egg {egg.count}/{EGG_COUNT}
-          {egg.fresh ? "" : t({ fr: " · déjà trouvé", en: " · already found" })}
+          <span>
+            <b>Easter egg</b> {egg.count}/{EGG_COUNT}
+            {egg.fresh ? "" : t({ fr: " · déjà trouvé", en: " · found" })}
+          </span>
+          <span className="pips" aria-hidden>
+            {Array.from({ length: EGG_COUNT }, (_, i) => (
+              <i key={i} className={i < egg.count ? (egg.fresh && i === egg.count - 1 ? "on new" : "on") : ""} />
+            ))}
+          </span>
         </p>
         <p className="v">{t(e.title)}</p>
         <p className="x">{t(e.text)}</p>
       </div>
+      <div className="timer" />
+    </div>
+  )
+}
+
+/* Coupure de courant : éclair de surtension au moment où ça claque, puis
+   bords de l'image assombris pendant le noir ; message si l'on essaie
+   d'ouvrir un appareil hors tension. */
+export function BlackoutFx() {
+  const { t } = useI18n()
+  const [phase, setPhase] = useState<"off" | "flash" | "dark">("off")
+  const [msg, setMsg] = useState<{ id: string; key: number } | null>(null)
+  useEffect(() => {
+    const timers: number[] = []
+    const clear = () => timers.splice(0).forEach((x) => window.clearTimeout(x))
+    const onCut = () => {
+      clear()
+      setPhase("off")
+      timers.push(window.setTimeout(() => setPhase("flash"), 420))
+      timers.push(window.setTimeout(() => setPhase("dark"), 520))
+      timers.push(window.setTimeout(() => setPhase("off"), 420 + BLACKOUT_MS))
+    }
+    let msgTimer: number | undefined
+    const onNoPower = (e: Event) => {
+      setMsg({ id: (e as CustomEvent<string>).detail, key: Date.now() })
+      window.clearTimeout(msgTimer)
+      msgTimer = window.setTimeout(() => setMsg(null), 2600)
+    }
+    window.addEventListener("mb:blackout", onCut)
+    window.addEventListener("mb:nopower", onNoPower)
+    return () => {
+      clear()
+      window.clearTimeout(msgTimer)
+      window.removeEventListener("mb:blackout", onCut)
+      window.removeEventListener("mb:nopower", onNoPower)
+    }
+  }, [])
+  return (
+    <>
+      {phase !== "off" && <div className={`cs-cut is-${phase}`} aria-hidden />}
+      {msg && (
+        <p key={msg.key} className="cs-nopower" role="status">
+          {msg.id === "projets"
+            ? t({ fr: "Coupure de courant : le portable est hors tension.", en: "Power cut: the laptop is off." })
+            : t({ fr: "Coupure de courant : le serveur est hors tension.", en: "Power cut: the server is off." })}
+        </p>
+      )}
+    </>
+  )
+}
+
+/* ─── Enquête 26-MB : dossier en cours, avancées et affaire classée ─── */
+
+export function CaseHud({ show }: { show: boolean }) {
+  const { t } = useI18n()
+  const c = useCase()
+  const started = c.usb !== "none" || c.frags.some(Boolean)
+  if (!started || !show) return null
+  const usb =
+    c.usb === "held" ? t({ fr: "Clé USB en main", en: "USB key in hand" }) : c.usb === "plugged" ? t({ fr: "Clé USB analysée", en: "USB key imaged" }) : null
+  return (
+    <div className={`cs-case ${c.solved ? "solved" : ""}`} aria-label={t({ fr: "Enquête 26-MB", en: "Case 26-MB" })}>
+      <p className="k">
+        <span>{t({ fr: "Enquête 26-MB", en: "Case 26-MB" })}</span>
+        <span>{c.solved ? t({ fr: "Classée", en: "Closed" }) : `${fragCount(c)}/3`}</span>
+      </p>
+      <div className="frags">
+        {FRAGMENTS.map((f, i) => (
+          <span key={f} className={c.frags[i] ? "on" : ""}>
+            {c.frags[i] ? f : "· · ·"}
+          </span>
+        ))}
+      </div>
+      {usb && !c.solved && <p className="item">{usb}</p>}
+    </div>
+  )
+}
+
+/** Fin de l'enquête : tampon « Affaire classée » (pas de notification aux étapes) */
+export function CaseToast() {
+  const { t } = useI18n()
+  const [stamp, setStamp] = useState(0)
+  useEffect(() => {
+    let st: number | undefined
+    let was = caseState().solved
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ state: CaseState }>).detail
+      if (d.state.solved && !was) {
+        setStamp(Date.now())
+        window.clearTimeout(st)
+        st = window.setTimeout(() => setStamp(0), 3400)
+      }
+      was = d.state.solved
+    }
+    window.addEventListener("mb:case", on)
+    return () => {
+      window.removeEventListener("mb:case", on)
+      window.clearTimeout(st)
+    }
+  }, [])
+  if (!stamp) return null
+  return (
+    <div key={stamp} className="cs-stamp" aria-hidden>
+      <span>{t({ fr: "Affaire classée", en: "Case closed" })}</span>
+      <small>26-MB · {t({ fr: "03h14, tout est dans les détails", en: "03:14, it's all in the details" })}</small>
     </div>
   )
 }

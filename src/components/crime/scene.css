@@ -117,6 +117,22 @@
   animation: cs-fade 0.12s ease both;
 }
 .cs-tip .cs-kbd { border-color: rgb(0 0 0 / 0.3); color: #333; }
+/* placement de l'infobulle sous son bouton, visible au survol ou au focus */
+.cs-tipw { position: relative; display: inline-flex; }
+.cs-tipw > .cs-tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  animation: none;
+  transition: opacity 0.12s ease 0.25s, visibility 0s linear 0.37s;
+}
+.cs-tipw:hover > .cs-tip, .cs-tipw:focus-within > .cs-tip { visibility: visible; opacity: 1; transition-delay: 0.25s, 0s; }
+@media (hover: none) { .cs-tipw > .cs-tip { display: none; } }
 
 /* ─── Registre des pièces ─── */
 .cs-log { width: 340px; background: var(--panel); border: 1px solid var(--line); }
@@ -221,7 +237,7 @@
 .cs-dock .pages button { min-width: 24px; height: 24px; padding: 0; font: 500 11.5px/1 var(--f-mono); color: var(--faint); border: 1px solid transparent; }
 .cs-dock .pages button:hover { color: var(--paper); border-color: var(--line-2); background: transparent; }
 .cs-dock .pages button.on { background: var(--marker); color: #141414; }
-.cs-dock .count { display: inline-flex; align-items: center; padding: 0 12px; font: 500 11.5px/1 var(--f-mono); color: var(--dim); }
+.cs-dock .count { display: inline-flex; align-items: center; white-space: nowrap; padding: 0 12px; font: 500 11.5px/1 var(--f-mono); color: var(--dim); }
 .cs-dock-wrap {
   position: fixed;
   left: 50%;
@@ -232,22 +248,53 @@
 }
 .is-closing.cs-chip, .is-closing.cs-hint, .is-closing.cs-dock-wrap, .is-closing .cs-dock-wrap { animation: cs-fade-out 0.2s ease both; }
 
-/* ─── Chargement : les six scellés ─── */
-.cs-loader { transition: opacity 0.7s ease, visibility 0.7s; }
+/* ─── Chargement : acquisition forensique ─── */
+.cs-loader { transition: opacity 0.45s ease 0.5s, visibility 0s linear 0.95s; }
 .cs-loader.gone { opacity: 0; visibility: hidden; }
-.cs-seals { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.cs-seals span {
-  height: 34px;
-  display: grid;
-  place-items: center;
+.cs-acq-term {
+  margin: 12px 0 0;
+  padding: 14px 16px;
   border: 1px solid var(--line);
-  font: 500 12px/1 var(--f-mono);
-  color: var(--faint);
-  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+  background: rgba(255, 255, 255, 0.02);
+  font: 400 12px/1.6 var(--f-mono);
+  color: var(--dim);
+  white-space: pre;
+  overflow: hidden;
 }
-.cs-seals span.on { background: var(--marker); border-color: var(--marker); color: #141414; }
+.cs-acq-term .p { color: var(--marker); }
+.cs-acq-term .row.wait { color: var(--faint); }
+.cs-acq-term .row.run { color: var(--fg, #e8e6e1); }
+.cs-acq-term .row.ok { color: var(--dim); }
+.cs-acq-term .bar { color: var(--marker); }
+.cs-acq-term .rest, .cs-acq-term .dim { color: var(--faint); }
+.cs-acq-term .hash { color: var(--dim); }
+.cs-acq-term .hash.ok { color: #7bd88f; }
+.cs-acq-verdict {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 11px/1 var(--f-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+  transition: color 0.2s;
+}
+.cs-acq-verdict .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); animation: cs-acq-blink 0.8s steps(2) infinite; }
+.cs-acq-verdict.on { color: #7bd88f; }
+.cs-acq-verdict.on .dot { background: #7bd88f; animation: none; box-shadow: 0 0 8px #7bd88f; }
+@keyframes cs-acq-blink { 50% { opacity: 0.2; } }
+/* montage de l'image : l'écran s'écrase en une ligne de lumière, puis s'éteint */
+.cs-loader.gone .cs-acq { animation: cs-acq-mount 0.6s cubic-bezier(0.6, 0, 0.3, 1) both; }
+@keyframes cs-acq-mount {
+  0% { transform: scale(1, 1); filter: brightness(1); }
+  45% { transform: scale(1.02, 0.006); filter: brightness(4); }
+  75% { transform: scale(1.4, 0.004); filter: brightness(6); opacity: 1; }
+  100% { transform: scale(0, 0.004); filter: brightness(6); opacity: 0; }
+}
 
 @media (max-width: 767px) {
+  .cs-acq-term { font-size: 10.5px; padding: 12px; }
   .cs-log { width: auto; }
   .cs-log-row { padding: 7px 10px; grid-template-columns: 22px 1fr; }
   .cs-log-row small { display: none; }
@@ -261,25 +308,172 @@
 
 
 /* ─── Easter egg trouvé : étiquette de scellé qui tombe en haut ─── */
+/* Notification d'easter egg : petit panneau du HUD, en bas à droite,
+   au-dessus de l'aide ; barre de progression et minuteur discret */
 .cs-egg {
   position: fixed;
-  left: 50%;
-  top: 18px;
+  right: 36px;
+  bottom: 132px;
   z-index: 80;
-  display: flex;
-  max-width: min(460px, calc(100vw - 32px));
-  background: var(--paper);
-  color: #141414;
-  box-shadow: 0 14px 34px rgb(0 0 0 / 0.5);
-  clip-path: polygon(12px 0, 100% 0, 100% 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
-  transform: translateX(-50%);
+  width: min(320px, calc(100vw - 32px));
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--marker);
+  backdrop-filter: blur(6px);
+  color: var(--paper);
   cursor: pointer;
-  animation: cs-egg 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  overflow: hidden;
+  animation: cs-egg-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-.cs-egg .hole { width: 24px; flex: none; display: grid; place-items: center; background: var(--marker); }
-.cs-egg .hole::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
-.cs-egg .body { padding: 10px 16px 12px; }
-.cs-egg .k { font: 500 10px/1 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #6a6760; }
-.cs-egg .v { margin-top: 5px; font: 600 17px/1.15 var(--f-sans); }
-.cs-egg .x { margin-top: 4px; font: 400 14px/1.4 var(--f-serif); color: #2b2a27; }
-@keyframes cs-egg { from { opacity: 0; transform: translate(-50%, -24px) rotate(-2deg); } }
+.cs-egg .body { padding: 10px 12px 11px; }
+.cs-egg .k {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font: 500 10px/1 var(--f-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.cs-egg .k b { color: var(--marker); font-weight: 600; }
+.cs-egg .k > span:first-child { white-space: nowrap; }
+.cs-egg .pips { display: flex; gap: 2px; }
+.cs-egg .pips i { width: 6px; height: 3px; background: var(--line); }
+.cs-egg .pips i.on { background: var(--marker); }
+.cs-egg .pips i.new { animation: cs-pip 0.9s ease 0.3s both; }
+.cs-egg .v { margin-top: 7px; font: 600 14px/1.2 var(--f-sans); }
+.cs-egg .x { margin-top: 3px; font: 400 12.5px/1.45 var(--f-sans); color: var(--dim); }
+.cs-egg .timer { height: 1px; background: var(--marker); opacity: 0.6; transform-origin: left; animation: cs-egg-timer var(--dur) linear both; }
+@keyframes cs-egg-in { from { opacity: 0; transform: translateX(18px); } }
+@keyframes cs-egg-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes cs-pip { 0%, 100% { background: var(--marker); } 40% { background: #fff; box-shadow: 0 0 8px var(--marker); } }
+@media (max-width: 767px) {
+  .cs-egg { right: 16px; bottom: auto; top: 64px; width: min(280px, calc(100vw - 32px)); }
+}
+
+/* ─── Enquête 26-MB : dossier en cours (haut droite), avancées, tampon final ─── */
+.cs-case {
+  position: fixed;
+  right: 36px;
+  top: 76px;
+  z-index: 40;
+  width: 230px;
+  padding: 9px 11px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--marker);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  animation: cs-egg-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.cs-case .k { display: flex; justify-content: space-between; font: 500 10px/1 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+.cs-case .k span:first-child { color: var(--marker); }
+.cs-case .frags { margin-top: 8px; display: grid; gap: 4px; }
+.cs-case .frags span { font: 500 12px/1.3 var(--f-mono); color: var(--faint); padding: 3px 6px; border: 1px dashed var(--line); }
+.cs-case .frags span.on { color: var(--paper); border-style: solid; border-color: rgba(245, 197, 24, 0.45); }
+.cs-case .item { margin-top: 7px; font: 400 11.5px/1.3 var(--f-sans); color: var(--dim); }
+.cs-case.solved { border-left-color: #7bd88f; }
+.cs-case.solved .k span:first-child, .cs-case.solved .k span:last-child { color: #7bd88f; }
+.cs-stamp {
+  position: fixed;
+  left: 50%;
+  top: 42%;
+  z-index: 90;
+  pointer-events: none;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 14px 30px 12px;
+  border: 5px double #c22d22;
+  color: #d8392d;
+  transform: translate(-50%, -50%) rotate(-8deg);
+  text-transform: uppercase;
+  mix-blend-mode: screen;
+  animation: cs-stamp 3.4s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+.cs-stamp span { font: 800 clamp(30px, 6vw, 64px)/1 var(--f-sans); letter-spacing: 0.06em; }
+.cs-stamp small { font: 600 12px/1 var(--f-mono); letter-spacing: 0.1em; }
+@keyframes cs-stamp {
+  0% { opacity: 0; transform: translate(-50%, -50%) rotate(-8deg) scale(2.4); }
+  12% { opacity: 1; transform: translate(-50%, -50%) rotate(-8deg) scale(0.94); }
+  18% { transform: translate(-50%, -50%) rotate(-8deg) scale(1); }
+  82% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -50%) rotate(-8deg) scale(1); }
+}
+@media (max-width: 767px) {
+  .cs-case { right: 16px; top: auto; bottom: 16px; width: 190px; }
+}
+
+/* ─── Mobile en portrait : indication de panoramique au doigt ─── */
+.cs-swipe { display: none; }
+@media (max-width: 767px) and (orientation: portrait) {
+  .cs-swipe {
+    white-space: nowrap;
+    position: fixed;
+    left: 50%;
+    bottom: 64px;
+    z-index: 65;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    font: 500 11px/1 var(--f-mono);
+    letter-spacing: 0.04em;
+    color: var(--dim);
+    transform: translateX(-50%);
+    pointer-events: none;
+    animation: cs-swipe 4s ease 0.8s both;
+  }
+  .cs-swipe::before,
+  .cs-swipe::after { content: "↔"; color: var(--marker); }
+  .cs-swipe::after { content: ""; }
+  /* la fiche et l'indication tiennent dans la largeur */
+  .cs-chip { max-width: calc(100vw - 32px); }
+  .cs-hint { max-width: calc(100vw - 32px); line-height: 1.35; }
+}
+@keyframes cs-swipe {
+  0% { opacity: 0; transform: translate(-50%, 6px); }
+  12%, 75% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; }
+}
+
+/* ─── Écrans bas (mobile en paysage) : HUD compact ─── */
+@media (max-height: 520px) {
+  .cs-title { font-size: 1.7rem !important; margin-top: 6px; }
+  .cs-log { width: auto; }
+  .cs-log-head { display: none; }
+  .cs-log-grid { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cs-log-row { padding: 6px 10px; grid-template-columns: 22px 1fr; gap: 8px; }
+  .cs-log-row + .cs-log-row { border-top: 0; }
+  .cs-log-row small { display: none; }
+  .cs-log-row b { font-size: 13.5px; }
+  .cs-help { display: none !important; }
+  .cs-chip .v { font-size: 15px; }
+}
+
+/* registre et langue masqués (pièce ouverte) : plus cliquables */
+.cs-overview.is-hidden * { pointer-events: none !important; }
+
+/* ─── Coupure de courant ─── */
+.cs-cut { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.cs-cut.is-flash { background: rgb(255 244 220 / 0.32); animation: cs-cut-flash 100ms linear both; }
+.cs-cut.is-dark { background: radial-gradient(ellipse at center, transparent 35%, rgb(0 0 0 / 0.72) 100%); }
+@keyframes cs-cut-flash { from { opacity: 1; } to { opacity: 0.2; } }
+.cs-nopower {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  z-index: 80;
+  padding: 8px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--red);
+  font: 500 13px/1.3 var(--f-sans);
+  color: var(--paper);
+  transform: translateX(-50%);
+  animation: cs-egg-in 0.3s ease both;
+  pointer-events: none;
+}

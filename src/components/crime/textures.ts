@@ -26,8 +26,12 @@ export function rng(seed: number) {
   }
 }
 
+/** Parquet : 8 rangées de lames, chacune coupée par un joint. La position
+    des joints (en pixels) est rendue dans userData.cuts : la scène découpe
+    le sol en vraies lames qui tombent une à une à l'intro. */
 export function woodTexture() {
   const r = rng(7)
+  const cuts: number[] = []
   const tex = make(1024, 1024, (c) => {
     const plank = 1024 / 8
     for (let i = 0; i < 8; i++) {
@@ -45,12 +49,14 @@ export function woodTexture() {
       }
       // joints de lames décalés
       const cut = r() * 1024
+      cuts.push(cut)
       c.fillStyle = "rgba(0,0,0,0.55)"
       c.fillRect(i * plank, cut, plank, 3)
       c.fillRect(i * plank, 0, 3, 1024)
     }
   })
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  tex.userData.cuts = cuts
   return tex
 }
 
@@ -92,16 +98,33 @@ export function markerTexture(n: number) {
   })
 }
 
+/** Rapport largeur / hauteur d'un motif de rubalise : répéter de
+    longueur / (hauteur × TAPE_ASPECT) garde les lettres à leurs proportions */
+export const TAPE_ASPECT = 16
+
 export function tapeTexture() {
   const tex = make(1024, 64, (c) => {
     c.fillStyle = "#f2c200"
     c.fillRect(0, 0, 1024, 64)
     c.fillStyle = "#111"
-    c.fillRect(0, 0, 1024, 6)
-    c.fillRect(0, 58, 1024, 6)
-    c.font = `800 30px ${SANS}`
+    c.fillRect(0, 0, 1024, 5)
+    c.fillRect(0, 59, 1024, 5)
+    // deux mentions réparties à égale distance, séparées par des losanges :
+    // le motif se raccorde sans couture d'une répétition à l'autre
+    c.font = `800 36px ${SANS}`
+    c.textAlign = "center"
     c.textBaseline = "middle"
-    c.fillText("SCÈNE DFIR  ·  NE PAS FRANCHIR  ·  DO NOT CROSS  ·", 12, 33)
+    const words = ["NE PAS FRANCHIR", "DO NOT CROSS"]
+    words.forEach((w, i) => c.fillText(w, 256 + i * 512, 33))
+    for (const x of [0, 512, 1024]) {
+      c.beginPath()
+      c.moveTo(x, 22)
+      c.lineTo(x + 9, 32)
+      c.lineTo(x, 42)
+      c.lineTo(x - 9, 32)
+      c.closePath()
+      c.fill()
+    }
   })
   tex.wrapS = THREE.RepeatWrapping
   return tex
@@ -174,20 +197,84 @@ export function corkboardTexture(plain = false) {
   })
 }
 
-export function plaqueTexture() {
-  return make(1024, 128, (c) => {
-    const g = c.createLinearGradient(0, 0, 0, 128)
-    g.addColorStop(0, "#d8b56a")
-    g.addColorStop(1, "#8f6c2a")
-    c.fillStyle = g
-    c.fillRect(0, 0, 1024, 128)
-    c.fillStyle = "#2a1d08"
-    c.font = `700 44px ${SANS}`
+/** Lettres gravées seules (fond transparent) pour la plaque en 3D : 2,36 × 0,25 m */
+export function plaqueEngravingTexture(lang: "fr" | "en" = "fr") {
+  return make(2048, 217, (c) => {
+    c.clearRect(0, 0, 2048, 217)
     c.textAlign = "center"
     c.textBaseline = "middle"
-    c.fillText("AFFAIRE N° 26-MB  ·  MATÉO BUSALLI", 512, 54)
-    c.font = `500 22px ${MONO}`
-    c.fillText("DFIR · OSINT · SECOPS", 512, 100)
+    const engrave = (txt: string, font: string, y: number) => {
+      c.font = font
+      c.fillStyle = "rgba(255,240,205,0.45)"
+      c.fillText(txt, 1025, y + 3)
+      c.fillStyle = "#24180a"
+      c.fillText(txt, 1024, y)
+    }
+    engrave(lang === "fr" ? "AFFAIRE N° 26-MB  ·  MATÉO BUSALLI" : "CASE NO. 26-MB  ·  MATÉO BUSALLI", `700 74px ${SANS}`, 92)
+    engrave("DFIR · OSINT · SECOPS", `500 36px ${MONO}`, 162)
+  })
+}
+
+export function plaqueTexture(lang: "fr" | "en" = "fr") {
+  return make(1024, 128, (c) => {
+    // laiton brossé : dégradé + fines rayures horizontales
+    const g = c.createLinearGradient(0, 0, 0, 128)
+    g.addColorStop(0, "#e2c27a")
+    g.addColorStop(0.5, "#c19a4c")
+    g.addColorStop(1, "#8d6a2a")
+    c.fillStyle = g
+    c.fillRect(0, 0, 1024, 128)
+    const rnd = rng(26)
+    for (let y = 0; y < 128; y += 2) {
+      c.fillStyle = `rgba(255,240,200,${rnd() * 0.07})`
+      c.fillRect(0, y, 1024, 1)
+    }
+    // biseau et filet gravé
+    c.strokeStyle = "rgba(255,236,190,0.55)"
+    c.lineWidth = 3
+    c.strokeRect(3, 3, 1018, 122)
+    c.strokeStyle = "rgba(60,40,10,0.55)"
+    c.lineWidth = 2
+    c.strokeRect(16, 14, 992, 100)
+    // vis
+    for (const x of [34, 990]) {
+      const v = c.createRadialGradient(x - 3, 61, 1, x, 64, 10)
+      v.addColorStop(0, "#f6e3b0")
+      v.addColorStop(1, "#6b4f1c")
+      c.fillStyle = v
+      c.beginPath()
+      c.arc(x, 64, 9, 0, Math.PI * 2)
+      c.fill()
+      c.strokeStyle = "rgba(40,28,8,0.8)"
+      c.beginPath()
+      c.moveTo(x - 6, 58)
+      c.lineTo(x + 6, 70)
+      c.stroke()
+    }
+    // texte gravé : ombre claire décalée sous le trait sombre
+    c.textAlign = "center"
+    c.textBaseline = "middle"
+    const engrave = (txt: string, font: string, y: number) => {
+      c.font = font
+      c.fillStyle = "rgba(255,240,205,0.5)"
+      c.fillText(txt, 513, y + 1.5)
+      c.fillStyle = "#2a1d08"
+      c.fillText(txt, 512, y)
+    }
+    engrave(lang === "fr" ? "AFFAIRE N° 26-MB  ·  MATÉO BUSALLI" : "CASE NO. 26-MB  ·  MATÉO BUSALLI", `700 40px ${SANS}`, 54)
+    engrave("DFIR · OSINT · SECOPS", `500 20px ${MONO}`, 94)
+  })
+}
+
+/* Halo bleu sous le socle : rectangle aux bords très flous (mélange additif) */
+export function baseGlowTexture() {
+  return make(512, 512, (c) => {
+    c.shadowColor = "#5b7cff"
+    c.shadowBlur = 70
+    c.fillStyle = "#3d5bff"
+    c.fillRect(110, 110, 292, 292)
+    c.shadowBlur = 0
+    c.fillRect(120, 120, 272, 272)
   })
 }
 
@@ -333,97 +420,94 @@ export function phoneTexture() {
 
 /* Façade d'un tiroir de baie : map (métal, texte) + emissive (LED, texte
    légèrement auto-éclairé pour rester lisible dans le coin sombre). */
-export function rackUnitTextures(title: string, items: string[], index: number) {
-  const W = 1024
-  const H = 564
-  const r = rng(100 + index)
-  const layout = (c: CanvasRenderingContext2D, glow: boolean) => {
-    c.fillStyle = glow ? "#000" : "#2b2f37"
+/* Textes des serveurs 2U (modèle 3D conçu avec Gemini) : seuls les textes
+   sont des textures, posées sur de petites plaques ; le reste est en volume */
+export function rackTitleTexture(index: number, title: string) {
+  const W = 512, H = 128
+  return make(W, H, (c) => {
+    const r = rng(410 + index * 17)
+    c.fillStyle = "#12151a"
     c.fillRect(0, 0, W, H)
-    if (!glow) {
-      // métal brossé
-      for (let y = 0; y < H; y += 2) {
-        c.fillStyle = `rgba(255,255,255,${0.015 + r() * 0.03})`
-        c.fillRect(0, y, W, 1)
-      }
-      const g = c.createLinearGradient(0, 0, 0, H)
-      g.addColorStop(0, "rgba(255,255,255,0.07)")
-      g.addColorStop(1, "rgba(0,0,0,0.25)")
-      c.fillStyle = g
-      c.fillRect(0, 0, W, H)
-      c.strokeStyle = "rgba(0,0,0,0.6)"
-      c.lineWidth = 6
-      c.strokeRect(3, 3, W - 6, H - 6)
-      // vis
-      for (const [x, y] of [[28, 28], [W - 28, 28], [28, H - 28], [W - 28, H - 28]]) {
-        c.fillStyle = "#6b717b"
-        c.beginPath()
-        c.arc(x, y, 11, 0, Math.PI * 2)
-        c.fill()
-        c.strokeStyle = "#3a3e45"
-        c.lineWidth = 3
-        c.beginPath()
-        c.moveTo(x - 7, y)
-        c.lineTo(x + 7, y)
-        c.stroke()
-      }
-      // poignées
-      c.fillStyle = "#4a4f58"
-      c.fillRect(48, 210, 18, 150)
-      c.fillRect(W - 66, 210, 18, 150)
+    for (let y = 0; y < H; y += 2) {
+      c.fillStyle = `rgba(255,255,255,${0.012 + r() * 0.018})`
+      c.fillRect(0, y, W, 1)
     }
-    // titre (la LED de statut est un vrai objet 3D, à gauche)
+    c.strokeStyle = "#353c48"
+    c.lineWidth = 3
+    c.strokeRect(1.5, 1.5, W - 3, H - 3)
     c.textBaseline = "middle"
-    c.font = `800 52px ${SANS}`
-    c.fillStyle = glow ? "rgba(255,255,255,0.22)" : "#e9ecf1"
-    c.fillText(`U${index + 1} · ${title.toUpperCase()}`, 120, 78)
-    c.font = `700 30px ${MONO}`
-    c.fillStyle = glow ? "#3bff8a" : "#2f7a4c"
-    c.textAlign = "right"
-    c.fillText("POST OK", W - 80, 80)
-    c.textAlign = "left"
-    // baies de disques : 2 colonnes
-    const cols = 2
-    const bw = (W - 120 - 30) / cols
-    const bh = 100
-    items.slice(0, 6).forEach((it, k) => {
-      const x = 60 + (k % cols) * (bw + 30)
-      const y = 150 + Math.floor(k / cols) * (bh + 22)
-      if (!glow) {
-        c.fillStyle = "#16181d"
-        c.fillRect(x, y, bw, bh)
-        c.strokeStyle = "#454a53"
-        c.lineWidth = 3
-        c.strokeRect(x, y, bw, bh)
-        // grille d'aération
-        c.fillStyle = "#23262c"
-        for (let gx = x + bw - 30; gx < x + bw - 10; gx += 10) c.fillRect(gx, y + 18, 6, bh - 36)
-      }
-      // LED de la baie
-      const hot = k < 2
-      c.fillStyle = hot ? "#ffd43b" : "#3bb5ff"
-      if (glow) {
-        c.shadowColor = c.fillStyle
-        c.shadowBlur = 14
-      }
-      c.beginPath()
-      c.arc(x + 30, y + bh / 2, 9, 0, Math.PI * 2)
-      c.fill()
-      c.shadowBlur = 0
-      // police réduite jusqu'à ce que le libellé tienne (pas de troncature)
-      let size = 34
-      c.font = `600 ${size}px ${MONO}`
-      while (c.measureText(it).width > bw - 80 && size > 18) {
-        size -= 1
-        c.font = `600 ${size}px ${MONO}`
-      }
-      c.fillStyle = glow ? "rgba(255,255,255,0.22)" : "#dfe3ea"
-      c.fillText(it, x + 56, y + bh / 2 + 2)
-    })
-  }
-  const map = make(W, H, (c) => layout(c, false))
-  const emissive = make(W, H, (c) => layout(c, true))
-  return { map, emissive }
+    c.fillStyle = "#6dbbff"
+    c.font = `700 22px ${MONO}`
+    c.fillText(`SRV-SOC-0${index + 1}`, 18, 30)
+    c.fillStyle = "#2d3a4b"
+    c.fillRect(18, 50, W - 36, 2)
+    const upper = title.toUpperCase()
+    let sz = 44
+    c.font = `800 ${sz}px ${SANS}`
+    while (c.measureText(upper).width > W - 36 && sz > 12) {
+      sz -= 1
+      c.font = `800 ${sz}px ${SANS}`
+    }
+    c.fillStyle = "#eef2f7"
+    c.fillText(upper, 18, 89, W - 36)
+  })
+}
+
+export function rackLabelTexture(text: string, slot: number) {
+  const W = 512, H = 128
+  return make(W, H, (c) => {
+    c.fillStyle = "#eeece4"
+    c.fillRect(0, 0, W, H)
+    c.fillStyle = "#dad6ca"
+    c.fillRect(0, 0, W, 34)
+    c.fillStyle = "#b8b4a6"
+    c.fillRect(0, 34, W, 2)
+    c.strokeStyle = "#9c988c"
+    c.lineWidth = 2
+    c.strokeRect(1, 1, W - 2, H - 2)
+    c.textBaseline = "middle"
+    c.fillStyle = "#525864"
+    c.font = `700 18px ${MONO}`
+    c.fillText(`BAY 0${slot + 1} // SAS 12G`, 16, 18)
+    let sz = 42
+    c.font = `700 ${sz}px ${MONO}`
+    while (c.measureText(text).width > W - 32 && sz > 10) {
+      sz -= 1
+      c.font = `700 ${sz}px ${MONO}`
+    }
+    c.fillStyle = "#12151a"
+    c.fillText(text, 16, 82, W - 32)
+  })
+}
+
+export function rackTagTexture(index: number) {
+  const W = 512, H = 160
+  return make(W, H, (c) => {
+    const r = rng(610 + index * 37)
+    c.fillStyle = "#eeece4"
+    c.fillRect(0, 0, W, H)
+    c.fillStyle = "#b01c1c"
+    c.fillRect(0, 0, W, 52)
+    c.strokeStyle = "#8c887d"
+    c.lineWidth = 3
+    c.strokeRect(1.5, 1.5, W - 3, H - 3)
+    c.textBaseline = "middle"
+    c.textAlign = "center"
+    c.fillStyle = "#ffffff"
+    c.font = `800 32px ${MONO}`
+    c.fillText(`EV-05 · U${index + 1}`, W / 2, 27)
+    c.fillStyle = "#15171c"
+    c.fillRect(26, 66, 5, 76)
+    c.fillRect(36, 66, 3, 76)
+    let bx = 46
+    while (bx < W - 46) {
+      const bw = r() > 0.62 ? 7 : r() > 0.3 ? 4 : 2
+      if (bx + bw < W - 46) c.fillRect(bx, 66, bw, 76)
+      bx += bw + (r() > 0.55 ? 6 : 3)
+    }
+    c.fillRect(W - 41, 66, 3, 76)
+    c.fillRect(W - 33, 66, 5, 76)
+  })
 }
 
 export interface BadgeBackInfo {
@@ -892,15 +976,19 @@ function drawSheet(c: CanvasRenderingContext2D, d: Doc["sheet"], stamp: string, 
   drawStamp(c, stamp, seed)
 }
 
-export function folderPagesTextures(doc: Doc, seed: number) {
+/** scale < 1 : version réduite (dossier rangé dans le tiroir), on dessine
+    dans le même repère PAGE_W × PAGE_H via une mise à l'échelle du contexte */
+export function folderPagesTextures(doc: Doc, seed: number, scale = 1) {
   const mk = () => {
     const cv = document.createElement("canvas")
-    cv.width = PAGE_W
-    cv.height = PAGE_H
+    cv.width = Math.round(PAGE_W * scale)
+    cv.height = Math.round(PAGE_H * scale)
+    const ctx = cv.getContext("2d")!
+    ctx.scale(scale, scale)
     const tex = new THREE.CanvasTexture(cv)
     tex.colorSpace = THREE.SRGBColorSpace
-    tex.anisotropy = 8
-    return { cv, ctx: cv.getContext("2d")!, tex }
+    tex.anisotropy = scale < 1 ? 2 : 8
+    return { cv, ctx, tex }
   }
   const card = mk()
   const sheet = mk()
@@ -1048,9 +1136,9 @@ export function photoScaleTexture() {
    Redessinés une fois les polices IBM Plex chargées. 1 m = 1400 px. */
 const BOARD_PX = 1400
 
-function liveTex(wm: number, hm: number, draw: (c: CanvasRenderingContext2D, W: number, H: number) => void) {
-  const W = Math.round(wm * BOARD_PX)
-  const H = Math.round(hm * BOARD_PX)
+function liveTex(wm: number, hm: number, draw: (c: CanvasRenderingContext2D, W: number, H: number) => void, px = BOARD_PX) {
+  const W = Math.round(wm * px)
+  const H = Math.round(hm * px)
   const cv = document.createElement("canvas")
   cv.width = W
   cv.height = H
@@ -1129,7 +1217,7 @@ export function boardForumTexture(caption: string) {
     c.fillText("22/01/2026 · 03:14", m + 104, m + 128)
     c.fillStyle = "#eef0f4"
     c.font = `600 30px ${P_SANS}`
-    c.fillText("[DB] Epitech · 5,4 MB", m + 22, m + 190)
+    c.fillText("[DB] Epitech · 5.4 MB", m + 22, m + 190)
     c.fillStyle = "#59606d"
     for (let i = 0; i < 4; i++) c.fillRect(m + 22, m + 218 + i * 24, (W - m * 2 - 60) * (0.55 + ((i * 37) % 40) / 100), 9)
     // légende manuscrite sur le bord blanc
@@ -1208,6 +1296,81 @@ export function boardPostItTexture(n: number, text: string, hue: string) {
     c.font = `600 30px ${P_SANS}`
     wrap(c, text, W - 40).forEach((l, i) => c.fillText(l, 20, 92 + i * 34))
   })
+}
+
+/** Une ligne du verso d'une fiche : [libellé, valeur] ou simple puce */
+export type BoardBackRow = [string, string] | string
+
+/* Verso d'une fiche du tableau : on la décroche et on la retourne pour lire
+   le détail. Dessiné en haute définition (la fiche est agrandie devant le
+   tableau) ; la taille du texte s'ajuste pour que tout tienne. */
+export function boardBackTexture(wm: number, hm: number, bg: string, kicker: string, title: string, rows: BoardBackRow[]) {
+  return liveTex(
+    wm,
+    hm,
+    (c, W, H) => {
+      grainBg(c, W, H, bg, 9)
+      const pad = W * 0.06
+      const layout = (k: number, draw: boolean) => {
+        let y = pad + 26 * k
+        if (draw) {
+          c.fillStyle = "#6b6862"
+          c.font = `500 ${24 * k}px ${P_MONO}`
+          c.fillText(kicker.toUpperCase(), pad, y)
+        }
+        y += 50 * k
+        c.font = `600 ${50 * k}px ${P_SANS}`
+        for (const l of wrap(c, title, W - pad * 2)) {
+          if (draw) {
+            c.fillStyle = "#1d1c1a"
+            c.fillText(l, pad, y)
+          }
+          y += 56 * k
+        }
+        if (draw) {
+          c.fillStyle = "#b3242b"
+          c.fillRect(pad, y - 26 * k, 70 * k, 4 * k)
+        }
+        y += 22 * k
+        const labelW = (W - pad * 2) * 0.32
+        for (const row of rows) {
+          if (typeof row === "string") {
+            c.font = `400 ${29 * k}px ${P_SERIF}`
+            const lines = wrap(c, row, W - pad * 2 - 30 * k)
+            lines.forEach((l, i) => {
+              if (draw) {
+                c.fillStyle = "#2b2a27"
+                if (i === 0) c.fillText("•", pad, y)
+                c.fillText(l, pad + 30 * k, y)
+              }
+              y += 38 * k
+            })
+          } else {
+            c.font = `400 ${29 * k}px ${P_SERIF}`
+            const lines = wrap(c, row[1], W - pad * 2 - labelW)
+            if (draw) {
+              c.fillStyle = "#6b6862"
+              c.font = `500 ${21 * k}px ${P_MONO}`
+              c.fillText(row[0].toUpperCase(), pad, y)
+              c.font = `400 ${29 * k}px ${P_SERIF}`
+              c.fillStyle = "#2b2a27"
+            }
+            lines.forEach((l) => {
+              if (draw) c.fillText(l, pad + labelW, y)
+              y += 38 * k
+            })
+          }
+          y += 12 * k
+        }
+        return y
+      }
+      // plus grand facteur qui tient dans la hauteur
+      let k = 1.4
+      while (k > 0.5 && layout(k, false) > H - pad * 0.6) k -= 0.04
+      layout(k, true)
+    },
+    720 / wm
+  )
 }
 
 export function boardNoteTexture(kicker: string, text: string) {

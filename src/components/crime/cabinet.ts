@@ -26,7 +26,7 @@ export function cabinetFolders(lang: "fr" | "en"): CabinetFolder[] {
       code: "04-F",
       name: lang === "fr" ? "Formation & CV" : "Education & CV",
       title: lang === "fr" ? "Formation" : "Education",
-      date: "Epitech · 2025",
+      date: lang === "fr" ? "Epitech · depuis 2025" : "Epitech · since 2025",
     },
   ]
 }
@@ -99,12 +99,11 @@ export function folderDoc(lang: "fr" | "en", i: number): FolderDoc {
       kicker: L("Curriculum vitæ", "Resume"),
       heading: L("Le CV complet, en une page", "The full resume, on one page"),
       body: L(
-        "Expériences, projets, compétences et formation. Version PDF à télécharger ou version en ligne.",
-        "Experience, projects, skills and education. PDF download or online version."
+        "Expériences, projets, compétences et formation. Version PDF à télécharger, ou dans le portable (appli CV).",
+        "Experience, projects, skills and education. PDF download, or on the laptop (CV app)."
       ),
       buttons: [
         { label: L("Télécharger (PDF)", "Download (PDF)"), href: "/Mateo_Busalli_CV.pdf", download: true, primary: true },
-        { label: L("CV en ligne", "Online resume"), href: "/cv" },
       ],
       certs: CERTIFICATIONS,
       footer: `${L("Dossier", "Folder")} ${folders.length}/${folders.length} · ${f.name}`,
@@ -155,7 +154,7 @@ export function investigationDoc(lang: "fr" | "en"): FolderDoc {
         L("Hypothèses et niveau de confiance", "Hypotheses and confidence level"),
         L("Plan de remédiation", "Remediation plan"),
       ],
-      buttons: [{ label: L("Lire le rapport complet", "Read the full report"), href: "/investigations/epitech-leak-jan2026", primary: true }],
+      buttons: [{ label: L("Lire le rapport complet", "Read the full report"), href: "app:report", primary: true }],
       footer: L("Pièce 3 · tableau d'enquête", "Exhibit 3 · investigation board"),
     },
     stamp: L("Scellé", "Sealed"),

@@ -1,15 +1,15 @@
 /* Accueil : la pièce en diorama, scène de crime DFIR.
    Chaque chevalet numéroté ouvre un dossier physique. */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Navigate } from "react-router-dom"
-import { TooltipProvider } from "@/components/ui/tooltip"
+import { NoWebglPage } from "@/pages/NoWebglPage"
 import { useI18n } from "@/context/i18n"
 import { EVIDENCE, type EvidenceId } from "@/components/crime/evidence"
 import { CABINET_COUNT } from "@/components/crime/cabinet"
 import { isFramed, isPortal } from "@/components/crime/portals"
-import { PortalSurface } from "@/components/crime/PortalSurface"
-import { Dock, EggToast, EvidencePages, EvidenceTag, Key, Loader, OverviewHud, SceneControls } from "@/components/crime/SceneHud"
-import { findEgg, fx } from "@/components/crime/eggs"
+import { loadPortalViews, PortalSurface } from "@/components/crime/PortalSurface"
+import { useCase } from "@/components/crime/investigation"
+import { BlackoutFx, CaseHud, CaseToast, Dock, EggToast, EvidencePages, EvidenceTag, Key, Loader, OverviewHud, SceneControls } from "@/components/crime/SceneHud"
+import { findEgg, fx, powerOff, startBlackout } from "@/components/crime/eggs"
 import { CornerUpLeft } from "lucide-react"
 import "@/components/crime/scene.css"
 
@@ -35,6 +35,7 @@ export function CrimeScenePage() {
   const [hovered, setHovered] = useState<EvidenceId | null>(null)
   /** gros plan hors registre (coffre-fort) */
   const [peek, setPeek] = useState<string | null>(null)
+  const kase = useCase()
   const peekRef = useRef<string | null>(null)
   peekRef.current = peek
   const [focused, setFocused] = useState<EvidenceId | null>(null)
@@ -66,18 +67,60 @@ export function CrimeScenePage() {
   }
   useEffect(() => clearTimers, [])
 
-  // Écran de chargement : les six pièces sont scellées une à une (~1,3 s)
+  // applis du portable / téléphone : préchargées une fois l'intro jouée, au repos
+  useEffect(() => {
+    if (!loaded) return
+    const id = window.setTimeout(() => {
+      const ric = (window as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback
+      if (ric) ric(() => void loadPortalViews())
+      else void loadPortalViews()
+    }, 6000)
+    return () => window.clearTimeout(id)
+  }, [loaded])
+
+  // Liens imprimés sur les dossiers 3D
+  useEffect(() => {
+    const on = (e: Event) => {
+      const href = (e as CustomEvent<string>).detail
+      // rapport complet : il se lit dans le portable (pièce 2)
+      if (href === "app:report") {
+        fx.laptopApp = "report"
+        gotoRef.current("projets")
+        return
+      }
+      window.location.assign(href)
+    }
+    window.addEventListener("mb:navigate", on)
+    return () => window.removeEventListener("mb:navigate", on)
+  }, [])
+
+  // En quittant la scène : modes de la pièce remis à zéro (UV, coupure, billet)
+  useEffect(
+    () => () => {
+      fx.uv = false
+      fx.blackoutAt = 0
+      fx.blackoutUntil = 0
+      fx.b = 0
+      fx.noteOut = false
+      fx.boardCard = null
+      fx.peek = null
+      fx.idle = true
+    },
+    []
+  )
+
+  // Écran de chargement : acquisition, une piste par pièce (~1,5 s)
   useEffect(() => {
     if (reduced) {
       setLine(EVIDENCE.length)
       return
     }
-    const iv = window.setInterval(() => setLine((l) => Math.min(l + 1, EVIDENCE.length)), 200)
+    const iv = window.setInterval(() => setLine((l) => Math.min(l + 1, EVIDENCE.length)), 240)
     return () => window.clearInterval(iv)
   }, [reduced])
   useEffect(() => {
     if (ready && line >= EVIDENCE.length) {
-      const id = window.setTimeout(() => setLoaded(true), reduced ? 0 : 250)
+      const id = window.setTimeout(() => setLoaded(true), reduced ? 0 : 900) // le temps de lire « vérifié »
       return () => window.clearTimeout(id)
     }
   }, [ready, line, reduced])
@@ -90,6 +133,11 @@ export function CrimeScenePage() {
   const select = useCallback(
     (id: EvidenceId) => {
       if (busy.current) return
+      // coupure de courant : le portable et le serveur sont hors tension
+      if ((id === "projets" || id === "competences") && powerOff()) {
+        window.dispatchEvent(new CustomEvent("mb:nopower", { detail: id }))
+        return
+      }
       busy.current = true
       setHovered(null)
       setPeek(null)
@@ -191,6 +239,9 @@ export function CrimeScenePage() {
     [close, select]
   )
 
+  const gotoRef = useRef(goto)
+  gotoRef.current = goto
+
   const nav = useCallback(
     (dir: 1 | -1) => {
       const cur = focusedRef.current
@@ -207,16 +258,20 @@ export function CrimeScenePage() {
     let seq: string[] = []
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (document.querySelector("[role=dialog][data-state=open]")) return // terminal ouvert
       // code Konami (vue d'ensemble) : coupure de courant
       if (!focusedRef.current) {
         seq = [...seq, e.key.length === 1 ? e.key.toLowerCase() : e.key].slice(-KONAMI.length)
         if (seq.join() === KONAMI.join()) {
           seq = []
-          fx.blackoutUntil = performance.now() + 14000
+          startBlackout()
           findEgg("konami")
           return
         }
+      }
+      // fiche du tableau décrochée : Échap la repunaise d'abord
+      if (e.key === "Escape" && fx.boardCard) {
+        fx.boardCard = null
+        return
       }
       if (peekRef.current && e.key === "Escape") {
         // billet du trench sorti : on le remet d'abord dans la poche
@@ -224,7 +279,7 @@ export function CrimeScenePage() {
         else setPeek(null)
         return
       }
-      if (peekRef.current === "case" || peekRef.current === "coat") return
+      if (peekRef.current === "case" || peekRef.current === "coat" || peekRef.current === "safe-in") return
       // gros plan sur le coffre : le clavier tape le code
       if (peekRef.current === "safe") {
         const k = /^[0-9]$/.test(e.key) ? e.key : e.key === "Enter" ? "OK" : e.key === "Backspace" || e.key === "Delete" ? "C" : null
@@ -280,12 +335,16 @@ export function CrimeScenePage() {
     }
   }, [])
 
-  if (!webgl) return <Navigate to="/profil" replace />
+  if (!webgl) return <NoWebglPage />
 
   // armoire et tableau : un dossier physique sort puis s'ouvre en livre
   const onSub = (i: number | null) =>
     focusedRef.current === "parcours" || focusedRef.current === "enquete" ? pickFolder(i) : setSub(i)
   const back = () => {
+    if (fx.boardCard) {
+      fx.boardCard = null
+      return
+    }
     if (subRef.current !== null) {
       if (focusedRef.current === "parcours" || focusedRef.current === "enquete") fileBack()
       else setSub(null)
@@ -293,7 +352,6 @@ export function CrimeScenePage() {
   }
 
   return (
-    <TooltipProvider delayDuration={250}>
     <div className="cs fixed inset-0 select-none overflow-hidden bg-[var(--ink)]">
       <Suspense fallback={null}>
         <CrimeScene
@@ -326,6 +384,9 @@ export function CrimeScenePage() {
 
       <EvidenceTag ref={tip} id={hovered} visible={!!hovered && !focused && !peek} />
       <EggToast />
+      <CaseToast />
+      <CaseHud show={!focused && loaded} />
+      <BlackoutFx />
 
       {peek && (
         <>
@@ -336,6 +397,12 @@ export function CrimeScenePage() {
               <p className="v">
                 {peek === "safe" || peek === "safe-in"
                   ? t({ fr: "Coffre-fort", en: "Safe" })
+                  : peek === "registry"
+                    ? t({ fr: "Registre des pièces", en: "Evidence log" })
+                  : peek === "kit"
+                    ? t({ fr: "Kit d'acquisition", en: "Acquisition kit" })
+                  : peek === "drawer"
+                    ? t({ fr: "Tiroir du bureau", en: "Desk drawer" })
                   : peek === "coat"
                     ? t({ fr: "Portemanteau", en: "Coat rack" })
                     : t({ fr: "Mallette DFIR", en: "DFIR kit" })}
@@ -346,10 +413,24 @@ export function CrimeScenePage() {
             {peek === "safe"
               ? t({ fr: "Tapez le code à 4 chiffres (clavier ou touches), puis OK", en: "Enter the 4-digit code (keyboard or keypad), then OK" })
               : peek === "safe-in"
-                ? t({ fr: "Le coffre est ouvert : notez le flag et citez-le dans votre message", en: "The safe is open: note the flag and quote it in your message" })
+                ? kase.usb === "none"
+                  ? t({ fr: "Fragment 1/3 relevé. Cliquez la clé USB pour la saisir", en: "Fragment 1/3 noted. Click the USB key to seize it" })
+                  : t({ fr: "Fragment 1/3 relevé : 03h14_", en: "Fragment 1/3 noted: 03h14_" })
+              : peek === "registry"
+                ? t({ fr: "Cliquez une ligne pour ouvrir la pièce (ou touches 1 à 6)", en: "Click a line to open the exhibit (or keys 1 to 6)" })
+              : peek === "kit"
+                ? kase.usb === "none"
+                  ? t({ fr: "Bloqueur d'écriture et disque scellé. Il manque un support à analyser", en: "Write-blocker and sealed drive. Something to analyse is missing" })
+                  : kase.usb === "held"
+                    ? t({ fr: "Cliquez le bloqueur d'écriture pour y brancher la clé USB du coffre", en: "Click the write-blocker to plug in the USB key from the safe" })
+                    : t({ fr: "Acquisition sur le portable : image hachée, puis fichier effacé récupéré", en: "Acquisition on the laptop: image hashed, then a deleted file recovered" })
+              : peek === "drawer"
+                ? kase.drawer
+                  ? t({ fr: "Tiroir ouvert : un carnet, un téléphone jetable, un reçu d'hôtel", en: "Drawer open: a notebook, a burner phone, a hotel receipt" })
+                  : t({ fr: "Cadenas à 4 molettes : cliquez une molette pour la tourner. Le code ne se lit pas à l'œil nu", en: "4-wheel padlock: click a wheel to turn it. The code can't be read with the naked eye" })
               : peek === "coat"
                 ? t({ fr: "Un billet dépasse de la poche droite : cliquez-le pour le lire, recliquez pour le ranger", en: "A note sticks out of the right pocket: click to read it, click again to put it back" })
-                : t({ fr: "Cliquez la lampe UV (lentille violette) pour la prendre, ou sa découpe pour la reposer", en: "Click the UV lamp (violet lens) to take it, or its slot to put it back" })}
+                : t({ fr: "Cliquez le couvercle pour ouvrir ou fermer la mallette ; la lampe UV (lentille violette) pour la prendre, sa découpe pour la reposer", en: "Click the lid to open or close the case; the UV lamp (violet lens) to take it, its slot to put it back" })}
           </p>
           <div className="cs-dock-wrap">
             <div className="cs-dock">
@@ -376,7 +457,7 @@ export function CrimeScenePage() {
                   : t({ fr: "Échap pour reposer le tiroir", en: "Esc to put the drawer back" })
                 : view.id === "enquete"
                   ? sub === null
-                    ? t({ fr: "Cliquez le dossier punaisé pour tous les détails", en: "Click the pinned folder for the full details" })
+                    ? t({ fr: "Cliquez une fiche pour la lire, ou le dossier punaisé pour le rapport complet", en: "Click a card to read it, or the pinned folder for the full report" })
                     : undefined
                   : view.id === "profil"
                   ? t({ fr: "Cliquez la carte pour la retourner", en: "Click the card to flip it" })
@@ -423,8 +504,12 @@ export function CrimeScenePage() {
         </>
       )}
 
-      <Loader step={line} gone={loaded} />
+      {/* mobile en portrait : les surfaces larges se parcourent au doigt */}
+      {((view && ["projets", "enquete", "parcours"].includes(view.id)) || peek === "case") && !closing && (
+        <p className="cs-swipe">{t({ fr: "Glissez pour parcourir", en: "Swipe to explore" })}</p>
+      )}
+
+      <Loader step={line} ready={ready} gone={loaded} />
     </div>
-    </TooltipProvider>
   )
 }

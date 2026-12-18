@@ -29,7 +29,10 @@ export const EGGS: Record<EggId, { title: Localized; text: Localized; silent?: b
   },
   safe: {
     title: { fr: "Coffre ouvert", en: "Safe cracked" },
-    text: { fr: "FLAG{03h14_tout_est_dans_les_details}. Citez-le dans votre message : il sera lu en priorité.", en: "FLAG{03h14_tout_est_dans_les_details}. Quote it in your message: it will be read first." },
+    text: {
+      fr: "Fragment 1/3 : 03h14_. L'heure du crime était la clé. Et cette clé USB à côté mérite une acquisition propre.",
+      en: "Fragment 1/3: 03h14_. The time of the crime was the key. And that USB key next to it deserves a proper acquisition.",
+    },
   },
   uv: {
     title: { fr: "Lampe UV", en: "UV lamp" },
@@ -50,7 +53,6 @@ export const EGGS: Record<EggId, { title: Localized; text: Localized; silent?: b
     text: { fr: "Café froid depuis 03:14. L'enquêteur avait d'autres priorités.", en: "Cold since 03:14. The investigator had other priorities." },
   },
   window: {
-    silent: true,
     title: { fr: "Radio de police", en: "Police radio" },
     text: { fr: "« Ici la 26, périmètre bouclé, l'enquêteur numérique est sur place. »", en: "“Unit 26, perimeter secured, the digital investigator is on site.”" },
   },
@@ -71,7 +73,9 @@ const KEY = "mb-eggs"
 
 export function foundEggs(): EggId[] {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "[]") as EggId[]
+    const raw: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]")
+    // stockage corrompu ou ancien : on ne garde que des ids connus, sans doublon
+    return Array.isArray(raw) ? [...new Set(raw.filter((id): id is EggId => typeof id === "string" && id in EGGS))] : []
   } catch {
     return []
   }
@@ -94,9 +98,12 @@ export function findEgg(id: EggId) {
 
 /** Modes de la pièce, lus à chaque image par la scène 3D */
 export const fx = {
+  /** secousse de caméra (0..1), déclenchée par l'atterrissage des murs, amortie par la caméra */
+  shake: 0,
   /** lampe torche en UV : révèle les traces cachées */
   uv: false,
-  /** coupure de courant (code Konami) jusqu'à cet instant (ms, performance.now) */
+  /** coupure de courant (code Konami) : début et fin (ms, performance.now) */
+  blackoutAt: 0,
   blackoutUntil: 0,
   /** niveau de coupure lissé (0..1), calculé par la scène */
   b: 0,
@@ -108,4 +115,47 @@ export const fx = {
   peek: null as string | null,
   /** le billet du trench est sorti de la poche (on le lit) */
   noteOut: false,
+  /** fiche du tableau d'enquête décrochée et retournée (sa clé), sinon null */
+  boardCard: null as string | null,
+  /** appli à ouvrir d'office au prochain zoom sur le portable (ex. le rapport) */
+  laptopApp: null as string | null,
+  /** rubalise soulevée à la main (police scientifique) : point et intensité 0..1 */
+  tapeLift: [
+    { x: 0, y: 0, z: 0, on: 0 },
+    { x: 0, y: 0, z: 0, on: 0 },
+  ],
+}
+
+/* ─── Coupure de courant (code Konami) ───
+   Chronologie : grésillement (0,4 s) → coupure nette → noir complet
+   (seuls les gyrophares, dehors, et la lampe torche restent) → retour
+   hésitant, comme un néon qui se rallume. */
+export const BLACKOUT_MS = 14000
+const CRACKLE = 420 // ms de grésillement avant la coupure
+const RESTORE = 900 // ms de retour hésitant
+
+export function startBlackout() {
+  const now = performance.now()
+  fx.blackoutAt = now
+  fx.blackoutUntil = now + CRACKLE + BLACKOUT_MS
+  window.dispatchEvent(new CustomEvent("mb:blackout"))
+}
+
+/** Obscurité 0..1 à l'instant donné, en paliers francs (pas de fondu) */
+export function darkness(now = performance.now()) {
+  if (!fx.blackoutUntil || now < fx.blackoutAt || now > fx.blackoutUntil + RESTORE) return 0
+  const t = now - fx.blackoutAt
+  if (t < CRACKLE) return [0, 1, 0, 0, 1, 0][Math.floor(t / 70)] ?? 1
+  if (now < fx.blackoutUntil) return 1
+  return [1, 0, 1, 1, 0, 1, 0, 0, 0, 0][Math.floor((now - fx.blackoutUntil) / 90)] ?? 0
+}
+
+/** Appareils sur secteur (portable, serveur) : éteints de la coupure au retour complet */
+export function powerOff(now = performance.now()) {
+  return !!fx.blackoutUntil && now >= fx.blackoutAt + CRACKLE && now < fx.blackoutUntil + RESTORE
+}
+
+/** Millisecondes écoulées depuis la coupure nette (négatif avant) */
+export function sinceCut(now = performance.now()) {
+  return now - fx.blackoutAt - CRACKLE
 }

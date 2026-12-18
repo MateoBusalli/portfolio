@@ -6,5 +6,3 @@ Expires: 2027-12-31T23:00:00.000Z
 Preferred-Languages: fr, en
 Canonical: https://intelith.com/.well-known/security.txt
 
-# Vous lisez les fichiers que personne ne lit. Respect.
-# Indice 4/4 : VESTA (sur le site : touche T, puis "indice VESTA")

@@ -1,7 +1,10 @@
 /* Élément DOM projeté sur une surface 3D (portable, téléphone). */
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { PHONE_SCREEN_RADIUS, portalEls, portalPixelSize, SURFACES } from "./portals"
-import { LaptopDesktop, PhoneChat } from "./PortalViews"
+// applis du portable et du téléphone : chargées à part (pas au premier affichage)
+export const loadPortalViews = () => import("./PortalViews")
+const LaptopDesktop = lazy(() => loadPortalViews().then((m) => ({ default: m.LaptopDesktop })))
+const PhoneChat = lazy(() => loadPortalViews().then((m) => ({ default: m.PhoneChat })))
 
 function useViewport() {
   const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight })
@@ -38,8 +41,10 @@ export function PortalSurface({ id, closing, children }: { id: string; closing: 
       style={{ width: w, height: h, borderRadius: id === "contact" ? (PHONE_SCREEN_RADIUS / spec.w) * w : 0 }}
     >
       <div style={{ width: spec.design, height: designH, zoom: w / spec.design }}>
-        {id === "projets" && <LaptopDesktop />}
-        {id === "contact" && <PhoneChat />}
+        <Suspense fallback={null}>
+          {id === "projets" && <LaptopDesktop />}
+          {id === "contact" && <PhoneChat />}
+        </Suspense>
         {children}
       </div>
     </div>

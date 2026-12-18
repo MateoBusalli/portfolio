@@ -13,13 +13,30 @@ import {
   Selection,
   Vignette,
 } from "@react-three/postprocessing"
+import { PerformanceMonitor } from "@react-three/drei"
 import * as THREE from "three"
 import { EVIDENCE, evidenceById, type EvidenceId } from "./evidence"
 import { anchorRef, anchors, FOLDER_READ, isFramed, PEEKS, PHONE_SCREEN_RADIUS, portalEls, PORTALS, quadMatrix, RACK_UNIT, SURFACES } from "./portals"
 import { PROFILE, SKILL_GROUPS } from "@/data/portfolio"
-import { clickable, CoatRack, Duck, Mug, Outlined, Safe, UvTraces } from "./Extras"
+import { clickable, CoatRack, Duck, Mug, Outlined, Safe, UvDecal, UvTraces } from "./Extras"
 import { Box, Ctx, Cyl, type V3 } from "./primitives"
-import { findEgg, fx } from "./eggs"
+import { darkness, findEgg, fx, powerOff, sinceCut } from "./eggs"
+import { Plant } from "./Plant"
+import { ForensicTeam } from "./Forensics"
+import { CaseBase, CaseLid } from "./CaseShell"
+import { LaptopBase, LaptopLid } from "./LaptopModel"
+import { EvidenceDrive, KitCables, WriteBlocker } from "./DriveKitModel"
+import { ClockBody, HourHand, MinuteHand } from "./ClockModel"
+import { BadgeHolder, lanyardGeometry, useLanyardTexture } from "./BadgeModel"
+import { AcqScreen, DeskDrawer, UsbStick } from "./CaseProps"
+import { Registry } from "./Registry"
+import { WindowModel } from "./WindowModel"
+import { WindowTapeX } from "./WindowTape"
+import { TapePost } from "./TapePost"
+import { BackWall, buildFloorBoards, LeftWall } from "./RoomShell"
+import { NamePlate } from "./NamePlate"
+import { PaperSheet } from "./SmallProps"
+import { DRAWER_CODE, acq, setCase, useCase } from "./investigation"
 import { cabinetFolders, folderDoc, INVESTIGATION_FOLDER, investigationDoc, type CabinetFolder, type FolderDoc } from "./cabinet"
 import {
   badgeBackInfoTexture,
@@ -28,6 +45,8 @@ import {
   boardForumTexture,
   boardHeaderTexture,
   boardNoteTexture,
+  boardBackTexture,
+  type BoardBackRow,
   boardPostItTexture,
   boardVectorTexture,
   caseFoamTexture,
@@ -45,13 +64,15 @@ import {
   labelTexture,
   markerTexture,
   phoneTexture,
-  plaqueTexture,
-  rackUnitTextures,
+  plaqueEngravingTexture,
+  baseGlowTexture,
+  rackTitleTexture,
+  rackLabelTexture,
+  rackTagTexture,
   rng,
   screenTexture,
   tapeTexture,
-  wallTexture,
-  woodTexture,
+  TAPE_ASPECT,
 } from "./textures"
 
 export interface CrimeSceneProps {
@@ -75,6 +96,12 @@ export interface CrimeSceneProps {
   peek: string | null
   onPeek: (id: string | null) => void
 }
+
+/* Appareils tactiles (mobiles, tablettes) : ombres moins définies, beaucoup
+   moins coûteuses, sans différence visible sur un petit écran */
+const TOUCH = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
+const SHADOW_LG = TOUCH ? 1024 : 2048
+const SHADOW_MD = TOUCH ? 512 : 1024
 
 /* ─── Animation helpers ─────────────────────────────────────── */
 
@@ -101,6 +128,51 @@ function useProgress(delay: number, duration: number) {
 }
 
 /* Tombe du ciel et rebondit */
+/* Montage échelonné : chaque groupe de meubles est construit dans sa propre
+   tâche (quelques dizaines de ms) au lieu d'un seul bloc de ~1 s qui fige la
+   page. Le préchauffage attend que tout soit monté (stagger.mounted). */
+const stagger = { queue: [] as (() => void)[], busy: false, pending: 0 }
+// un seul groupe construit à la fois, chacun dans sa propre tâche ; file d'attente
+// robuste au double montage de React (StrictMode) et au rechargement à chaud
+function pump() {
+  if (stagger.busy) return
+  const next = stagger.queue.shift()
+  if (!next) return
+  stagger.busy = true
+  window.setTimeout(next, 0)
+}
+function release() {
+  stagger.busy = false
+  stagger.pending--
+  pump()
+}
+function useStaggered() {
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    if (on) return
+    let alive = true
+    stagger.pending++
+    const go = () => {
+      if (alive) setOn(true)
+      else release()
+    }
+    stagger.queue.push(go)
+    pump()
+    return () => {
+      alive = false
+      const i = stagger.queue.indexOf(go)
+      if (i >= 0) {
+        stagger.queue.splice(i, 1)
+        stagger.pending--
+      }
+    }
+  }, [on])
+  useEffect(() => {
+    if (on) release()
+  }, [on])
+  return on
+}
+
 function Drop({
   delay,
   height = 3,
@@ -115,9 +187,10 @@ function Drop({
      forcerait three.js à recompiler tous les matériaux (saccade en pleine intro). */
   const saved = useRef<{ meshes: [THREE.Object3D, boolean][]; lights: [THREE.Light, number][] } | null>(null)
   const shown = useRef(false)
+  const ready = useStaggered()
   useFrame(({ clock }) => {
     const g = inner.current
-    if (!g) return
+    if (!g || !ready) return
     const p = progress(clock.elapsedTime)
     const e = easeOutBounce(p)
     if (!shown.current) {
@@ -146,31 +219,117 @@ function Drop({
   return (
     <group {...props}>
       <group ref={inner}>
-        {children}
+        {ready && children}
       </group>
     </group>
   )
 }
 
-/* Mur qui se déplie comme un livre pop-up */
+/* Mur qui tombe du ciel en piqué (chute qui accélère), puis l'impact : petit
+   écrasement, rebond sec, nuage de poussière au pied et secousse de caméra.
+   En attente, il patiente très haut hors champ (jamais masqué : il porte des
+   lumières, les masquer changerait leur nombre et ferait tout recompiler). */
+const WALL_FALL = 0.62
+const WALL_H0 = 45 // au-dessus de la caméra de l'intro : invisibles avant de tomber
+const DUST_N = 46
+let dustSprite: THREE.Texture | null = null
+function dustTexture() {
+  if (dustSprite) return dustSprite
+  const cv = document.createElement("canvas")
+  cv.width = cv.height = 64
+  const c = cv.getContext("2d")!
+  const g = c.createRadialGradient(32, 32, 0, 32, 32, 32)
+  g.addColorStop(0, "rgba(255,255,255,0.9)")
+  g.addColorStop(0.45, "rgba(255,255,255,0.35)")
+  g.addColorStop(1, "rgba(255,255,255,0)")
+  c.fillStyle = g
+  c.fillRect(0, 0, 64, 64)
+  dustSprite = new THREE.CanvasTexture(cv)
+  return dustSprite
+}
 function Hinge({
   delay,
-  axis,
+  span,
   children,
   ...props
-}: { delay: number; axis: "x" | "z"; children: React.ReactNode } & ThreeElements["group"]) {
+}: { delay: number; span: "x" | "z"; children: React.ReactNode } & ThreeElements["group"]) {
+  const { reduced, t0 } = useContext(Ctx)
   const ref = useRef<THREE.Group>(null)
-  const progress = useProgress(delay, 1.1)
+  const landed = useRef(false)
+  const ready = useStaggered()
+  // poussière soulevée au pied du mur : départ le long de la base, vers la pièce et vers le haut
+  const dust = useMemo(() => {
+    const r = rng(span === "x" ? 77 : 78)
+    const base = new Float32Array(DUST_N * 3)
+    const vel = new Float32Array(DUST_N * 3)
+    for (let i = 0; i < DUST_N; i++) {
+      const along = (r() - 0.5) * 6
+      const out = 0.4 + r() * 1.4
+      const side = (r() - 0.5) * 0.6
+      base.set(span === "x" ? [along, 0.04, 0.06] : [0.06, 0.04, along], i * 3)
+      vel.set(span === "x" ? [side, 0.35 + r() * 0.9, out] : [out, 0.35 + r() * 0.9, side], i * 3)
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute("position", new THREE.BufferAttribute(base.slice(), 3))
+    const mat = new THREE.PointsMaterial({
+      map: dustTexture(),
+      color: "#9a8f7c",
+      size: 0.42,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    })
+    return { geo, mat, base, vel }
+  }, [span])
+  useEffect(
+    () => () => {
+      dust.geo.dispose()
+      dust.mat.dispose()
+    },
+    [dust]
+  )
   useFrame(({ clock }) => {
-    if (!ref.current) return
-    const e = easeOutBack(progress(clock.elapsedTime))
-    const a = (1 - e) * (Math.PI / 2)
-    if (axis === "x") ref.current.rotation.x = -a
-    else ref.current.rotation.z = a
+    const g = ref.current
+    if (!g) return
+    const t = reduced ? 99 : clock.elapsedTime - t0.current - delay
+    const u = clamp01(t / WALL_FALL)
+    const k = t - WALL_FALL // temps depuis l'impact
+    if (k < 0) {
+      // chute libre : lente au départ, de plus en plus rapide
+      g.position.y = WALL_H0 * (1 - u * u)
+      g.scale.y = 1
+    } else {
+      // rebond sec et court, écrasement qui se relâche
+      g.position.y = Math.abs(Math.sin(k * 22)) * 0.07 * Math.exp(-k * 11)
+      g.scale.y = 1 - 0.035 * Math.exp(-k * 14) * Math.cos(k * 40)
+      if (!landed.current && !reduced) {
+        landed.current = true
+        fx.shake = Math.min(1.4, fx.shake + 1)
+      }
+    }
+    // nuage de poussière (1,3 s)
+    const p = dust.geo.attributes.position as THREE.BufferAttribute
+    if (k > 0 && k < 1.3 && !reduced) {
+      const drag = (1 - Math.exp(-k * 2.6)) / 2.6 // ralentit dans l'air
+      for (let i = 0; i < DUST_N; i++) {
+        p.setXYZ(
+          i,
+          dust.base[i * 3] + dust.vel[i * 3] * drag,
+          dust.base[i * 3 + 1] + dust.vel[i * 3 + 1] * drag * 0.8,
+          dust.base[i * 3 + 2] + dust.vel[i * 3 + 2] * drag
+        )
+      }
+      p.needsUpdate = true
+      dust.mat.opacity = 0.55 * Math.min(1, k * 12) * (1 - k / 1.3)
+      dust.mat.size = 0.3 + k * 0.5
+    } else dust.mat.opacity = 0
   })
   return (
-    <group ref={ref} {...props}>
-      {children}
+    <group {...props}>
+      <group ref={ref} position={[0, WALL_H0, 0]}>
+        {ready && children}
+      </group>
+      <points geometry={dust.geo} material={dust.mat} raycast={() => null} frustumCulled={false} />
     </group>
   )
 }
@@ -180,21 +339,53 @@ function Hinge({
 
 
 
-function Paper({ seed, ...props }: { seed: number } & ThreeElements["mesh"]) {
+/* Feuille volante (modèle Gemini). À l'intro elle tombe comme une feuille :
+   balancier d'un côté à l'autre, elle penche dans le sens où elle glisse,
+   tourne sur elle-même, ralentit et se pose à plat. */
+function Paper({ seed, position, delay }: { seed: number; position: V3; delay: number }) {
+  const { reduced, t0 } = useContext(Ctx)
   const r = rng(seed)
+  const yaw = r() * Math.PI * 2
+  const dir = r() < 0.5 ? -1 : 1
+  const phase = r() * Math.PI * 2
+  const g = useRef<THREE.Group>(null)
+  const FALL = 1.9
+  const H = 2.3
+  useFrame(({ clock }) => {
+    const o = g.current
+    if (!o) return
+    const p = reduced ? 1 : clamp01((clock.elapsedTime - t0.current - delay) / FALL)
+    o.visible = p > 0
+    const rest = 1 - p
+    // descente presque régulière (la feuille plane), qui se tasse à l'arrivée
+    const y = H * rest * (1 - 0.35 * p)
+    // balancier : trois allers-retours qui s'amortissent
+    const w = p * Math.PI * 6 + phase
+    const amp = rest * rest
+    o.position.set(position[0] + Math.sin(w) * 0.32 * amp, position[1] + y, position[2] + Math.sin(w * 0.5 + 1) * 0.18 * amp)
+    // elle penche dans le sens de la glissade et pivote doucement
+    o.rotation.set(Math.cos(w) * 0.75 * amp, yaw + dir * rest * 2.4, Math.cos(w) * 0.45 * amp * dir)
+  })
   return (
-    <mesh
-      receiveShadow
-      rotation={[-Math.PI / 2, 0, r() * Math.PI * 2]}
-      {...props}
-    >
-      <planeGeometry args={[0.21, 0.29]} />
-      <meshStandardMaterial
-        color={r() > 0.3 ? "#ece8de" : "#f3e7a8"}
-        roughness={0.95}
-        side={THREE.DoubleSide}
-      />
-    </mesh>
+    <group ref={g} position={position} rotation={[0, yaw, 0]} visible={false}>
+      <PaperSheet seed={seed} onDesk={position[1] > 0.5} />
+    </group>
+  )
+}
+
+/* Toutes les feuilles éparpillées : elles arrivent une fois les meubles posés */
+function Papers() {
+  return (
+    <>
+      <Paper seed={1} position={[-0.4, 0.792, -2.4]} delay={2.45} />
+      <Paper seed={2} position={[0.85, 0.793, -2.6]} delay={2.7} />
+      <Paper seed={9} position={[0.95, 0.794, -2.48]} delay={2.95} />
+      <Paper seed={21} position={[-2.0, 0.003, -0.85]} delay={2.3} />
+      <Paper seed={22} position={[-1.85, 0.004, -1.25]} delay={2.55} />
+      <Paper seed={23} position={[-2.15, 0.005, -0.55]} delay={2.85} />
+      <Paper seed={31} position={[0.3, 0.003, 0.2]} delay={2.6} />
+      <Paper seed={32} position={[-0.4, 0.004, -0.2]} delay={3.0} />
+    </>
   )
 }
 
@@ -238,7 +429,19 @@ function Hit({
 function Laptop() {
   const screen = useMemo(() => screenTexture(), [])
   const last = useRef(0)
+  const black = useRef<THREE.Mesh>(null)
+  const crt = useRef<THREE.Mesh>(null)
   useFrame(({ clock }) => {
+    // coupure : l'écran s'éteint comme un vieux tube (il se replie en ligne puis en point)
+    const off = powerOff()
+    const sc = sinceCut()
+    if (black.current) black.current.visible = off
+    if (crt.current) {
+      const a = clamp01(sc / 140) // repli vertical
+      const b = clamp01((sc - 140) / 160) // repli horizontal
+      crt.current.visible = off && sc < 320
+      crt.current.scale.set(Math.max(0.004, 1 - b * b), Math.max(0.008, 1 - a), 1)
+    }
     const t = clock.elapsedTime
     if (t - last.current > 0.12) {
       last.current = t
@@ -248,10 +451,9 @@ function Laptop() {
   })
   return (
     <group position={[0.15, 0.79, -2.35]} rotation={[0, -0.18, 0]}>
-      <Box size={[0.62, 0.025, 0.42]} color="#2b2e34" metal={0.6} rough={0.35} position={[0, 0.0125, 0]} />
-      <Box size={[0.54, 0.004, 0.2]} color="#121418" position={[0, 0.027, -0.04]} shadow={false} />
+      <LaptopBase />
       <group position={[0, 0.025, -0.21]} rotation={[-0.32, 0, 0]}>
-        <Box size={[0.62, 0.4, 0.018]} color="#2b2e34" metal={0.6} rough={0.35} position={[0, 0.2, 0]} />
+        <LaptopLid />
         <mesh ref={anchorRef("projets")} position={[0, 0.205, 0.0101]}>
           <planeGeometry args={[0.57, 0.355]} />
           <meshStandardMaterial
@@ -262,53 +464,77 @@ function Laptop() {
             toneMapped={false}
           />
         </mesh>
+        {/* acquisition de la clé USB (enquête 26-MB) */}
+        <AcqScreen w={0.57} h={0.355} position={[0, 0.205, 0.0102]} />
+        {/* écran éteint (coupure de courant) + trait lumineux du tube qui se replie */}
+        <mesh ref={black} position={[0, 0.205, 0.0104]} visible={false} raycast={() => null}>
+          <planeGeometry args={[0.57, 0.355]} />
+          <meshBasicMaterial color="#050608" />
+        </mesh>
+        <mesh ref={crt} position={[0, 0.205, 0.0107]} visible={false} raycast={() => null}>
+          <planeGeometry args={[0.57, 0.355]} />
+          <meshBasicMaterial color="#e8f4ff" toneMapped={false} />
+        </mesh>
       </group>
     </group>
   )
 }
 
-function DriveKit() {
+function DriveKit({ onPeek }: { onPeek: (id: string | null) => void }) {
+  const kase = useCase()
   const led = useRef<THREE.MeshStandardMaterial>(null)
   useFrame(({ clock }) => {
     if (led.current)
-      led.current.emissiveIntensity = Math.random() < 0.5 + Math.sin(clock.elapsedTime * 9) * 0.3 ? 6 : 0.3
+      led.current.emissiveIntensity = powerOff() ? 0 : Math.random() < 0.5 + Math.sin(clock.elapsedTime * 9) * 0.3 ? 6 : 0.3
   })
-  const cable = useMemo(
-    () =>
-      new THREE.TubeGeometry(
-        new THREE.CatmullRomCurve3([
-          new THREE.Vector3(1.12, 0.82, -2.2),
-          new THREE.Vector3(0.85, 0.8, -2.05),
-          new THREE.Vector3(0.6, 0.8, -2.25),
-          new THREE.Vector3(0.45, 0.81, -2.3),
-        ]),
-        24,
-        0.008,
-        6
-      ),
-    []
-  )
-  const sealTex = useMemo(() => labelTexture(["SCELLÉ 03", "HDD 2 To"], "#f3f0e6", "#b01c1c"), [])
+  const sealTex = useMemo(() => labelTexture(["SCELLÉ 07", "HDD 2 To"], "#f3f0e6", "#b01c1c"), [])
   return (
     <group>
-      <mesh geometry={cable} castShadow>
-        <meshStandardMaterial color="#111" roughness={0.5} />
+      <KitCables />
+      {/* gros plan : le kit ET le portable, pour voir l'acquisition se faire */}
+      <mesh ref={anchorRef("kit")} position={[0.66, 0.98, -2.3]} rotation={[-0.55, 0, 0]} raycast={() => null}>
+        <planeGeometry args={[0.1, 0.1]} />
+        <meshBasicMaterial visible={false} />
       </mesh>
-      <group position={[1.25, 0.79, -2.2]} rotation={[0, 0.3, 0]}>
-        <Box size={[0.16, 0.05, 0.12]} color="#5a6069" metal={0.5} rough={0.4} position={[-0.05, 0.025, 0]} />
-        <mesh position={[0.0, 0.052, 0.04]}>
-          <sphereGeometry args={[0.008, 8, 8]} />
-          <meshStandardMaterial ref={led} color="#22ff66" emissive="#22ff66" emissiveIntensity={4} toneMapped={false} />
-        </mesh>
-        <Box size={[0.13, 0.03, 0.19]} color="#16181c" rough={0.5} position={[0.13, 0.015, 0.02]} />
-        <mesh position={[0.13, 0.031, 0.02]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[0.1, 0.05]} />
-          <meshStandardMaterial map={sealTex} roughness={0.9} />
-        </mesh>
-      </group>
+      <Outlined enabled={() => (fx.idle && !fx.peek) || (fx.peek === "kit" && kase.usb === "held")}>
+        <group
+          position={[1.25, 0.79, -2.2]}
+          rotation={[0, 0.3, 0]}
+          {...clickable(
+            () => {
+              if (!fx.peek) return onPeek("kit")
+              // la clé du coffre en main : on la branche sur le bloqueur d'écriture
+              acq.at = performance.now()
+              setCase(
+                { usb: "plugged" },
+                {
+                  title: { fr: "Clé branchée", en: "Key plugged in" },
+                  text: { fr: "Bloqueur d'écriture en lecture seule : l'acquisition démarre sur le portable.", en: "Write-blocker in read-only mode: acquisition starts on the laptop." },
+                }
+              )
+            },
+            () => fx.idle && (!fx.peek || (fx.peek === "kit" && kase.usb === "held"))
+          )}
+        >
+          <group position={[-0.05, 0, 0]}>
+            <WriteBlocker ledRef={led} />
+          </group>
+          <group position={[0.13, 0, 0.02]}>
+            <EvidenceDrive sealTex={sealTex} />
+          </group>
+          {/* clé du coffre branchée sur le port avant */}
+          {kase.usb === "plugged" && <UsbStick position={[-0.05, 0.022, 0.09]} rotation={[0, Math.PI / 2, 0]} />}
+        </group>
+      </Outlined>
     </group>
   )
 }
+
+/* Tiroir serveur 2U et intérieur de la baie (modèle conçu avec Gemini) :
+   chaque compétence a son voyant, qui clignote lentement et irrégulièrement */
+const RACK_BAY = { cols: 2, rows: 3, bw: 0.168, bh: 0.042, gx: 0.008, gy: 0.004, x0: -0.088, y0: 0.036, ledOx: -0.057 }
+const LED_OFF = new THREE.Color("#14181e")
+const LED_TMP = new THREE.Color()
 
 function RackUnit({
   index,
@@ -317,6 +543,7 @@ function RackUnit({
   open,
   selected,
   onPick,
+  reduced,
 }: {
   index: number
   title: string
@@ -324,76 +551,363 @@ function RackUnit({
   open: { current: number }
   selected: boolean
   onPick: () => void
+  reduced?: boolean
 }) {
+  const ctx = useContext(Ctx)
+  const isReduced = reduced ?? ctx.reduced
   const group = useRef<THREE.Group>(null)
-  const led = useRef<THREE.MeshStandardMaterial>(null)
-  const face = useRef<THREE.MeshStandardMaterial>(null)
+  const titleMat = useRef<THREE.MeshStandardMaterial>(null)
+  const skillLeds = useRef<THREE.InstancedMesh>(null)
+  const vents = useRef<THREE.InstancedMesh>(null)
   const pull = useRef(0)
   const [hover, setHover] = useState(false)
-  const tex = useMemo(() => rackUnitTextures(title, items, index), [title, items, index])
-  useEffect(() => () => {
-    tex.map.dispose()
-    tex.emissive.dispose()
-  }, [tex])
+  const skills = useMemo(() => items.slice(0, 6), [items])
+
+  const titleTex = useMemo(() => rackTitleTexture(index, title), [index, title])
+  const tagTex = useMemo(() => rackTagTexture(index), [index])
+  const labelTexs = useMemo(() => skills.map((s, k) => rackLabelTexture(s, k)), [skills])
+  useEffect(() => () => titleTex.dispose(), [titleTex])
+  useEffect(() => () => tagTex.dispose(), [tagTex])
+  useEffect(() => () => labelTexs.forEach((t) => t.dispose()), [labelTexs])
+
+  const mats = useMemo(
+    () => ({
+      mDark: new THREE.MeshStandardMaterial({ color: "#1b1e23", metalness: 0.65, roughness: 0.38 }),
+      mMid: new THREE.MeshStandardMaterial({ color: "#23262d", metalness: 0.6, roughness: 0.35 }),
+      mLight: new THREE.MeshStandardMaterial({ color: "#2b2f37", metalness: 0.75, roughness: 0.3 }),
+      mChrome: new THREE.MeshStandardMaterial({ color: "#767d89", metalness: 0.85, roughness: 0.25 }),
+      mVoid: new THREE.MeshStandardMaterial({ color: "#090b0f", metalness: 0.2, roughness: 0.82 }),
+      mOrange: new THREE.MeshStandardMaterial({ color: "#c4452b", metalness: 0.25, roughness: 0.42 }),
+      mBlue: new THREE.MeshStandardMaterial({ color: "#1e74d4", metalness: 0.2, roughness: 0.4 }),
+      mLabel: new THREE.MeshStandardMaterial({ color: "#eeece4", metalness: 0.05, roughness: 0.75 }),
+      mBoot: new THREE.MeshStandardMaterial({ color: "#ffb000", emissive: "#ffb000", emissiveIntensity: 4, toneMapped: false }),
+      mPost: new THREE.MeshStandardMaterial({ color: "#14181e", emissive: "#3bff8a", emissiveIntensity: 0, toneMapped: false }),
+      mPower: new THREE.MeshStandardMaterial({ color: "#182420", emissive: "#38e8b0", emissiveIntensity: 0.15, toneMapped: false }),
+      mSkillLed: new THREE.MeshBasicMaterial({ toneMapped: false }),
+    }),
+    []
+  )
+  const geos = useMemo(
+    () => ({
+      box: new THREE.BoxGeometry(1, 1, 1),
+      cyl12: new THREE.CylinderGeometry(1, 1, 1, 12),
+      cyl6: new THREE.CylinderGeometry(1, 1, 1, 6),
+      sphere: new THREE.SphereGeometry(1, 10, 10),
+      torus: new THREE.TorusGeometry(0.006, 0.0011, 8, 24),
+    }),
+    []
+  )
+  useEffect(() => () => { Object.values(mats).forEach((m) => m.dispose()); Object.values(geos).forEach((g) => g.dispose()) }, [mats, geos])
+
+  const slots = useMemo(
+    () =>
+      Array.from({ length: 6 }, (_, k) => ({
+        k,
+        cx: RACK_BAY.x0 + (k % RACK_BAY.cols) * (RACK_BAY.bw + RACK_BAY.gx),
+        cy: RACK_BAY.y0 - Math.floor(k / RACK_BAY.cols) * (RACK_BAY.bh + RACK_BAY.gy),
+      })),
+    []
+  )
+
+  const bays = useMemo(() => {
+    const r = rng(300 + index * 17)
+    return skills.map((_, k) => {
+      const s = slots[k]
+      const p1 = 1.2 + r() * 1.8
+      return {
+        x: s.cx + RACK_BAY.ledOx,
+        y: s.cy,
+        p1,
+        p2: p1 * (1.63 + r() * 0.55),
+        ph1: r() * Math.PI * 2,
+        ph2: r() * Math.PI * 2,
+        col: new THREE.Color(r() < 0.24 ? "#ffb020" : "#3bff8a"),
+      }
+    })
+  }, [skills, slots, index])
+
+  const ventSlots = useMemo(() => {
+    const out: { p: V3; s: V3 }[] = []
+    for (let r = 0; r < 3; r++) {
+      const n = r === 1 ? 35 : 36
+      const ox = r === 1 ? -0.1613 : -0.166
+      for (let c = 0; c < n; c++) out.push({ p: [ox + c * 0.00948, -0.0982 + r * 0.0052, 0.156], s: [0.0054, 0.003, 0.0012] })
+    }
+    slots.forEach(({ k, cx, cy }) => {
+      if (k < skills.length) {
+        for (let row = 0; row < 6; row++)
+          for (let col = 0; col < 3; col++)
+            out.push({ p: [cx + 0.064 + col * 0.0072, cy - 0.014 + row * 0.0056, 0.1586], s: [0.004, 0.0028, 0.0012] })
+        for (let g = 0; g < 3; g++)
+          out.push({ p: [cx - 0.073, cy - 0.0025 - g * 0.005, 0.1631], s: [0.0115, 0.0018, 0.001] })
+      } else {
+        for (let row = 0; row < 4; row++)
+          for (let col = 0; col < 16; col++)
+            out.push({ p: [cx - 0.056 + col * 0.0088, cy - 0.011 + row * 0.0073, 0.156], s: [0.0052, 0.0032, 0.0012] })
+      }
+    })
+    return out
+  }, [slots, skills.length])
+
+  useEffect(() => {
+    const im = skillLeds.current
+    if (!im) return
+    const dummy = new THREE.Object3D()
+    bays.forEach((b, k) => {
+      dummy.position.set(b.x, b.y, 0.1604)
+      dummy.scale.set(0.0048, 0.0068, 0.003)
+      dummy.updateMatrix()
+      im.setMatrixAt(k, dummy.matrix)
+      im.setColorAt(k, LED_OFF)
+    })
+    im.instanceMatrix.needsUpdate = true
+    if (im.instanceColor) im.instanceColor.needsUpdate = true
+  }, [bays])
+
+  useEffect(() => {
+    const im = vents.current
+    if (!im) return
+    const dummy = new THREE.Object3D()
+    ventSlots.forEach((v, i) => {
+      dummy.position.set(...v.p)
+      dummy.scale.set(...v.s)
+      dummy.updateMatrix()
+      im.setMatrixAt(i, dummy.matrix)
+    })
+    im.instanceMatrix.needsUpdate = true
+  }, [ventSlots])
+
   useFrame(({ clock }, dt) => {
     const g = group.current
     if (!g) return
+    const t = clock.elapsedTime
     const a = open.current
-    // sortie échelonnée à l'ouverture de la porte, puis tiré davantage si sélectionné
-    const base = easeOutBack(clamp01(a * 2.4 - 0.9 - index * 0.22)) * 0.155
+    // rangé : façade (poignées comprises) derrière la porte fermée (z 0,34)
+    const base = easeOutBack(clamp01(a * 2.4 - 0.9 - index * 0.22)) * 0.195
     const extra = selected ? 0.16 : hover && a > 0.9 ? 0.035 : 0
     pull.current = THREE.MathUtils.damp(pull.current, extra, 7, dt)
-    g.position.z = 0.2 + base + pull.current
-    // la LED passe de l'orange au vert au démarrage du tiroir
+    g.position.z = 0.16 + base + pull.current
     const booted = a * 2.4 - 1.2 - index * 0.22 > 0
-    if (led.current) {
-      led.current.color.set(booted ? "#3bff8a" : "#ffb000")
-      led.current.emissive.set(booted ? "#3bff8a" : "#ffb000")
-      led.current.emissiveIntensity = Math.sin(clock.elapsedTime * 7 + index * 2) > -0.3 ? 6 : 1.5
+    mats.mBoot.color.set(booted ? "#3bff8a" : "#ffb000")
+    mats.mBoot.emissive.set(booted ? "#3bff8a" : "#ffb000")
+    mats.mBoot.emissiveIntensity = Math.sin(t * 7 + index * 2) > -0.3 ? 6 : 1.5
+    mats.mPost.color.set(booted ? "#3bff8a" : "#14181e")
+    mats.mPost.emissiveIntensity = booted ? 2.6 : 0
+    mats.mPower.emissiveIntensity = booted ? (selected || hover ? 2.8 : 1.8) : 0.12
+    if (titleMat.current) titleMat.current.emissiveIntensity = booted ? (selected || hover ? 0.55 : 0.34) : 0.05
+    const im = skillLeds.current
+    if (im) {
+      for (let k = 0; k < bays.length; k++) {
+        const b = bays[k]
+        if (!booted) LED_TMP.copy(LED_OFF)
+        else if (isReduced) LED_TMP.copy(b.col).multiplyScalar(1.6)
+        else {
+          const w = 0.65 * Math.sin((t / b.p1) * Math.PI * 2 + b.ph1) + 0.35 * Math.sin((t / b.p2) * Math.PI * 2 + b.ph2)
+          LED_TMP.copy(b.col).multiplyScalar(0.14 + THREE.MathUtils.smoothstep(w, -0.15, 0.72) * 2.4)
+        }
+        im.setColorAt(k, LED_TMP)
+      }
+      if (im.instanceColor) im.instanceColor.needsUpdate = true
     }
-    if (face.current) face.current.emissiveIntensity = booted ? (selected || hover ? 0.9 : 0.75) : 0.12
   })
+
+  const B = (p: V3, s: V3, m: THREE.Material, cast = false) => (
+    <mesh geometry={geos.box} material={m} position={p} scale={s} castShadow={cast} receiveShadow />
+  )
+  const C = (p: V3, s: V3, m: THREE.Material, g = geos.cyl12, rot: V3 = [Math.PI / 2, 0, 0]) => (
+    <mesh geometry={g} material={m} position={p} scale={s} rotation={rot} receiveShadow />
+  )
+
   return (
     <group
       ref={group}
-      position={[0, 0.96 - index * 0.255, 0.2]}
+      position={[0, 0.96 - index * 0.255, 0.16]}
       onPointerOver={(e: ThreeEvent<PointerEvent>) => {
         if (open.current < 0.9) return
-        e.stopPropagation()
-        setHover(true)
-        document.body.style.cursor = "pointer"
+        e.stopPropagation(); setHover(true); document.body.style.cursor = "pointer"
       }}
-      onPointerOut={() => {
-        setHover(false)
-        document.body.style.cursor = ""
-      }}
+      onPointerOut={() => { setHover(false); document.body.style.cursor = "" }}
       onClick={(e: ThreeEvent<MouseEvent>) => {
         if (open.current < 0.9 || e.delta > 6) return
-        e.stopPropagation()
-        onPick()
+        e.stopPropagation(); onPick()
       }}
     >
-      <Box size={[0.4, 0.22, 0.3]} color="#23262d" metal={0.6} rough={0.35} />
-      <mesh ref={anchorRef(`unit-${index}`)} position={[0, 0, 0.151]} receiveShadow>
+      {B([0, 0, 0], [0.4, 0.22, 0.3], mats.mMid, true)}
+      <mesh ref={anchorRef(`unit-${index}`)} position={[0, 0, 0.151]}>
         <planeGeometry args={[0.4, 0.22]} />
-        <meshStandardMaterial
-          ref={face}
-          map={tex.map}
-          emissiveMap={tex.emissive}
-          emissive="#ffffff"
-          emissiveIntensity={0.15}
-          metalness={0.55}
-          roughness={0.4}
-        />
+        <meshBasicMaterial visible={false} />
       </mesh>
-      <mesh position={[-0.172, 0.081, 0.156]}>
-        <sphereGeometry args={[0.007, 10, 10]} />
-        <meshStandardMaterial ref={led} color="#ffb000" emissive="#ffb000" emissiveIntensity={4} toneMapped={false} />
+      {/* recessed bezel backplate, perimeter frame & section dividers */}
+      {B([0, 0, 0.1517], [0.358, 0.212, 0.001], mats.mVoid)}
+      {B([0, 0.107, 0.1546], [0.362, 0.006, 0.0056], mats.mDark)}
+      {B([0, -0.107, 0.1546], [0.362, 0.006, 0.0056], mats.mDark)}
+      {B([0, 0.062, 0.1542], [0.354, 0.0036, 0.0046], mats.mDark)}
+      {B([0, -0.081, 0.1542], [0.354, 0.003, 0.0046], mats.mDark)}
+      {/* raised rack ears, hex screws & tubular pull handles */}
+      {([-1, 1] as const).map((s) => (
+        <group key={s}>
+          {B([s * 0.179, 0, 0.1546], [0.006, 0.214, 0.0056], mats.mDark)}
+          {B([s * 0.191, 0, 0.154], [0.018, 0.218, 0.005], mats.mLight)}
+          {B([s * 0.19, 0.042, 0.1618], [0.0052, 0.0055, 0.011], mats.mDark)}
+          {B([s * 0.19, -0.042, 0.1618], [0.0052, 0.0055, 0.011], mats.mDark)}
+          {C([s * 0.19, 0, 0.1665], [0.0028, 0.092, 0.0028], mats.mLight, geos.cyl12, [0, 0, 0])}
+          {C([s * 0.191, 0.088, 0.1578], [0.0042, 0.0028, 0.0042], mats.mChrome, geos.cyl6)}
+          {C([s * 0.191, -0.088, 0.1578], [0.0042, 0.0028, 0.0042], mats.mChrome, geos.cyl6)}
+        </group>
+      ))}
+      {/* header strip: boot LED, nameplate, POST OK light-pipe, evidence tag, 2x USB 3.0, power button */}
+      {B([0, 0.084, 0.1528], [0.352, 0.04, 0.0014], mats.mDark)}
+      {C([-0.165, 0.084, 0.1545], [0.0078, 0.0028, 0.0078], mats.mLight)}
+      {C([-0.165, 0.084, 0.1554], [0.0058, 0.002, 0.0058], mats.mVoid)}
+      <mesh geometry={geos.sphere} material={mats.mBoot} position={[-0.165, 0.084, 0.1562]} scale={0.005} />
+      {B([-0.078, 0.084, 0.1546], [0.148, 0.038, 0.0032], mats.mMid)}
+      <mesh position={[-0.078, 0.084, 0.1565]} receiveShadow>
+        <planeGeometry args={[0.144, 0.036]} />
+        <meshStandardMaterial ref={titleMat} map={titleTex} emissiveMap={titleTex} emissive="#c8e0ff" emissiveIntensity={0.05} metalness={0.25} roughness={0.45} />
       </mesh>
+      {B([0.044, 0.0955, 0.1546], [0.074, 0.0085, 0.0032], mats.mDark)}
+      {B([0.044, 0.0955, 0.1564], [0.066, 0.0034, 0.0026], mats.mPost)}
+      {B([0.044, 0.0765, 0.1544], [0.074, 0.024, 0.0024], mats.mLabel)}
+      <mesh position={[0.044, 0.0765, 0.1559]} receiveShadow>
+        <planeGeometry args={[0.072, 0.0225]} />
+        <meshStandardMaterial map={tagTex} roughness={0.78} metalness={0.05} />
+      </mesh>
+      {[0.0925, 0.0755].map((uy) => (
+        <group key={uy}>
+          {B([0.106, uy, 0.1546], [0.028, 0.0115, 0.0036], mats.mLight)}
+          {B([0.106, uy, 0.1556], [0.024, 0.0075, 0.0026], mats.mVoid)}
+          {B([0.106, uy + 0.0014, 0.1564], [0.021, 0.0022, 0.003], mats.mBlue)}
+        </group>
+      ))}
+      {C([0.15, 0.084, 0.1548], [0.0138, 0.004, 0.0138], mats.mLight)}
+      {C([0.15, 0.084, 0.1562], [0.0108, 0.0026, 0.0108], mats.mVoid)}
+      {C([0.15, 0.084, 0.1574], [0.0092, 0.0036, 0.0092], mats.mMid)}
+      <mesh geometry={geos.torus} material={mats.mPower} position={[0.15, 0.084, 0.1595]} />
+      {B([0.15, 0.0862, 0.1596], [0.0015, 0.0052, 0.0012], mats.mPower)}
+      {/* 2x3 hot-swap drive caddies & blank filler panels */}
+      {slots.map(({ k, cx, cy }) =>
+        k < skills.length ? (
+          <group key={k}>
+            {B([cx, cy, 0.1552], [RACK_BAY.bw, RACK_BAY.bh, 0.0065], mats.mMid, true)}
+            {B([cx - 0.073, cy, 0.1602], [0.016, 0.036, 0.0055], mats.mDark, true)}
+            {B([cx - 0.073, cy + 0.0095, 0.1626], [0.013, 0.011, 0.0045], mats.mOrange)}
+            {B([cx + RACK_BAY.ledOx, cy, 0.1592], [0.0076, 0.0105, 0.0024], mats.mVoid)}
+            {B([cx + 0.003, cy, 0.1591], [0.106, 0.028, 0.0014], mats.mLabel)}
+            <mesh position={[cx + 0.003, cy, 0.1602]} receiveShadow>
+              <planeGeometry args={[0.104, 0.026]} />
+              <meshStandardMaterial map={labelTexs[k]} roughness={0.78} metalness={0.05} />
+            </mesh>
+          </group>
+        ) : (
+          <group key={k}>
+            {B([cx, cy, 0.1538], [RACK_BAY.bw, RACK_BAY.bh, 0.004], mats.mDark)}
+            {B([cx - 0.073, cy, 0.1566], [0.014, 0.032, 0.0024], mats.mMid)}
+          </group>
+        )
+      )}
+      {/* bottom perforated intake strip housing + instanced vent/intake perforations + per-skill LEDs */}
+      {B([0, -0.093, 0.1538], [0.35, 0.019, 0.004], mats.mMid)}
+      <instancedMesh key={`v-${ventSlots.length}`} ref={vents} args={[geos.box, mats.mVoid, ventSlots.length]} frustumCulled={false} />
+      {bays.length > 0 && (
+        <instancedMesh key={`l-${bays.length}`} ref={skillLeds} args={[geos.box, mats.mSkillLed, bays.length]} frustumCulled={false} />
+      )}
     </group>
   )
 }
 
+function RackInterior() {
+  const holes = useRef<THREE.InstancedMesh>(null)
+  const ports = useMemo(() => {
+    const xs: number[] = []
+    for (let k = 0; k < 6; k++) xs.push(-0.152 + k * 0.025)
+    for (let k = 0; k < 6; k++) xs.push(0.027 + k * 0.025)
+    return xs
+  }, [])
+  const cables = useMemo(() => {
+    const mk = (pts: V3[], rad: number, color: string) => ({
+      geo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 14, rad, 5, false),
+      color,
+    })
+    return [
+      // short looping patch cables on 1U patch panel (all y >= 1.09, z <= 0.332)
+      mk([[-0.152, 1.112, 0.314], [-0.127, 1.096, 0.331], [-0.102, 1.112, 0.314]], 0.0026, "#2f74c0"),
+      mk([[-0.052, 1.112, 0.314], [-0.012, 1.093, 0.332], [0.027, 1.112, 0.314]], 0.0026, "#d9a026"),
+      mk([[0.077, 1.112, 0.314], [0.102, 1.097, 0.33], [0.127, 1.112, 0.314]], 0.0026, "#2ca8b8"),
+      mk([[-0.127, 1.112, 0.314], [-0.172, 1.104, 0.326], [-0.19, 1.114, 0.25], [-0.175, 1.11, -0.28]], 0.0026, "#b83232"),
+      mk([[0.152, 1.112, 0.314], [0.184, 1.106, 0.324], [0.188, 1.118, 0.23], [0.165, 1.11, -0.28]], 0.0026, "#2f74c0"),
+      // rear vertical cable bundle + PDU power feeds (all z <= -0.25)
+      mk([[-0.162, 1.11, -0.295], [-0.158, 0.72, -0.292], [-0.16, 0.35, -0.295], [-0.148, 0.08, -0.285]], 0.008, "#121418"),
+      mk([[-0.146, 1.1, -0.3], [-0.142, 0.68, -0.286], [-0.145, 0.32, -0.292], [-0.135, 0.08, -0.28]], 0.006, "#1f4268"),
+      mk([[-0.154, 1.08, -0.282], [-0.15, 0.62, -0.278], [-0.152, 0.28, -0.282], [-0.142, 0.08, -0.272]], 0.005, "#2b2f37"),
+      mk([[-0.145, 0.84, -0.29], [0, 0.82, -0.308], [0.148, 0.83, -0.286]], 0.0045, "#171a20"),
+      mk([[-0.145, 0.42, -0.29], [0, 0.4, -0.308], [0.148, 0.43, -0.286]], 0.0045, "#171a20"),
+    ]
+  }, [])
+  useEffect(() => () => cables.forEach((c) => c.geo.dispose()), [cables])
+  useEffect(() => {
+    const im = holes.current
+    if (!im) return
+    const dummy = new THREE.Object3D()
+    let i = 0
+    for (const s of [-1, 1]) {
+      for (let r = 0; r < 24; r++) {
+        dummy.position.set(s * 0.2025, 0.095 + r * 0.044, 0.3248)
+        dummy.updateMatrix()
+        im.setMatrixAt(i++, dummy.matrix)
+      }
+    }
+    im.instanceMatrix.needsUpdate = true
+  }, [])
+  return (
+    <group>
+      {/* front mounting rails (outside x ±0.200 unit slide path) + rear posts */}
+      {([-1, 1] as const).map((s) => (
+        <group key={s}>
+          <Box size={[0.004, 1.1, 0.018]} color="#2b2f37" metal={0.75} rough={0.35} position={[s * 0.2025, 0.61, 0.315]} shadow={false} />
+          <Box size={[0.012, 1.1, 0.014]} color="#23262d" metal={0.65} rough={0.4} position={[s * 0.197, 0.61, -0.305]} shadow={false} />
+        </group>
+      ))}
+      <instancedMesh ref={holes} args={[undefined, undefined, 48]} frustumCulled={false}>
+        <boxGeometry args={[0.0028, 0.007, 0.0016]} />
+        <meshStandardMaterial color="#090b0e" roughness={0.8} metalness={0.2} />
+      </instancedMesh>
+      {/* 1U top patch panel + 12 RJ45 ports */}
+      <Box size={[0.4, 0.064, 0.04]} color="#1b1e23" metal={0.65} rough={0.35} position={[0, 1.116, 0.295]} />
+      <Box size={[0.396, 0.005, 0.004]} color="#2b2f37" metal={0.7} rough={0.3} position={[0, 1.142, 0.316]} shadow={false} />
+      {ports.map((px, k) => (
+        <Box key={k} size={[0.015, 0.014, 0.005]} color="#080a0d" rough={0.6} metal={0.3} position={[px, 1.112, 0.314]} shadow={false} />
+      ))}
+      {/* blanking panels in the gaps between units */}
+      {[0.8325, 0.5775, 0.3225].map((y) => (
+        <Box key={y} size={[0.398, 0.024, 0.012]} color="#1b1e23" metal={0.6} rough={0.42} position={[0, y, 0.31]} shadow={false} />
+      ))}
+      <Box size={[0.398, 0.018, 0.012]} color="#1b1e23" metal={0.6} rough={0.42} position={[0, 0.072, 0.31]} shadow={false} />
+      {/* vertical PDU strip at back-right with IEC outlets & red power LED */}
+      <Box size={[0.044, 0.98, 0.034]} color="#1b1e23" metal={0.55} rough={0.4} position={[0.165, 0.6, -0.295]} />
+      {Array.from({ length: 8 }, (_, k) => (
+        <Box key={k} size={[0.026, 0.04, 0.006]} color="#0a0c10" rough={0.65} metal={0.25} position={[0.165, 0.19 + k * 0.105, -0.277]} shadow={false} />
+      ))}
+      <mesh position={[0.165, 1.045, -0.276]}>
+        <boxGeometry args={[0.014, 0.018, 0.005]} />
+        <meshStandardMaterial color="#ff2e2e" emissive="#ff2e2e" emissiveIntensity={3.5} toneMapped={false} />
+      </mesh>
+      {/* rear bundle zip-ties & all patch/power cables */}
+      {[0.25, 0.5, 0.75, 0.98].map((y) => (
+        <Box key={y} size={[0.04, 0.008, 0.026]} color="#2b2f37" rough={0.5} position={[-0.153, y, -0.292]} shadow={false} />
+      ))}
+      {cables.map((c, k) => (
+        <mesh key={k} geometry={c.geo}>
+          <meshStandardMaterial color={c.color} roughness={0.55} metalness={0.15} />
+        </mesh>
+      ))}
+    </group>
+  )
+}
+
+/* Baie serveur saisie (extérieur conçu avec Gemini) : profilés d'angle,
+   panneaux latéraux à ouïes et poignées, toit à grilles de ventilation et
+   passe-câbles, socle à pieds de réglage, porte en tôle perforée (on devine
+   l'intérieur) avec poignée à clé, petit panneau de LED et scellé sur la fente. */
 function Server({
   open,
   reduced,
@@ -410,80 +924,232 @@ function Server({
   const leds = useRef<THREE.MeshStandardMaterial[]>([])
   const door = useRef<THREE.Group>(null)
   const work = useRef<THREE.PointLight>(null)
+  const louvres = useRef<THREE.InstancedMesh>(null)
   const amount = useRef(0)
-  const r = useMemo(() => rng(42), [])
   const grid = useMemo(() => {
+    const r = rng(42)
     const out: { p: V3; c: string }[] = []
-    for (let row = 0; row < 8; row++)
-      for (let col = 0; col < 4; col++)
-        out.push({
-          p: [0.105 + col * 0.08, 0.25 + row * 0.1, 0.012],
-          c: r() > 0.8 ? "#ff3b3b" : r() > 0.4 ? "#3bff8a" : "#3bb5ff",
-        })
+    for (let row = 0; row < 3; row++)
+      for (let col = 0; col < 8; col++)
+        out.push({ p: [0.072 + col * 0.0208, 1.143 + row * 0.011, 0.0168], c: r() > 0.8 ? "#ff3b3b" : r() > 0.4 ? "#3bff8a" : "#3bb5ff" })
     return out
-  }, [r])
-  const tag = useMemo(() => labelTexture(["SCELLÉ 05", "SRV-SOC-01"], "#f3f0e6", "#b01c1c"), [])
+  }, [])
+  const texs = useMemo(() => {
+    const tag = labelTexture(["SCELLÉ 05", "SRV-SOC-01"], "#f3f0e6", "#b01c1c")
+    const pc = document.createElement("canvas"); pc.width = 64; pc.height = 128
+    const pctx = pc.getContext("2d")!
+    pctx.fillStyle = "#ffffff"; pctx.fillRect(0, 0, 64, 128)
+    pctx.fillStyle = "#000000"
+    for (const [cx, cy] of [[32, 32], [0, 96], [64, 96]]) { pctx.beginPath(); pctx.arc(cx, cy, 23, 0, Math.PI * 2); pctx.fill() }
+    const perfAlpha = new THREE.CanvasTexture(pc)
+    perfAlpha.wrapS = perfAlpha.wrapT = THREE.RepeatWrapping
+    perfAlpha.repeat.set(32, 44); perfAlpha.colorSpace = THREE.NoColorSpace; perfAlpha.anisotropy = 4
+    const sc = document.createElement("canvas"); sc.width = 256; sc.height = 64
+    const sctx = sc.getContext("2d")!
+    sctx.fillStyle = "#f4f1ea"; sctx.fillRect(0, 0, 256, 64)
+    sctx.fillStyle = "#c41e1e"; sctx.fillRect(0, 0, 256, 8); sctx.fillRect(0, 56, 256, 8)
+    for (let x = -16; x < 272; x += 22) {
+      if (x > 46 && x < 194) continue
+      sctx.beginPath(); sctx.moveTo(x, 8); sctx.lineTo(x + 11, 8); sctx.lineTo(x + 2, 56); sctx.lineTo(x - 9, 56); sctx.closePath(); sctx.fill()
+    }
+    sctx.fillRect(54, 13, 148, 38)
+    sctx.fillStyle = "#ffffff"; sctx.font = "800 16px ui-monospace, monospace"; sctx.textAlign = "center"; sctx.textBaseline = "middle"
+    sctx.fillText("SCELLÉ · EVIDENCE", 128, 33)
+    const seal = new THREE.CanvasTexture(sc); seal.colorSpace = THREE.SRGBColorSpace; seal.anisotropy = 4
+    return { tag, perfAlpha, seal }
+  }, [])
+  const mats = useMemo(() => ({
+    shell: new THREE.MeshStandardMaterial({ color: "#14161a", metalness: 0.45, roughness: 0.46 }),
+    panel: new THREE.MeshStandardMaterial({ color: "#191c21", metalness: 0.55, roughness: 0.4 }),
+    frame: new THREE.MeshStandardMaterial({ color: "#23262d", metalness: 0.62, roughness: 0.36 }),
+    accent: new THREE.MeshStandardMaterial({ color: "#2c3038", metalness: 0.7, roughness: 0.32 }),
+    steel: new THREE.MeshStandardMaterial({ color: "#8a9099", metalness: 0.85, roughness: 0.25 }),
+    rubber: new THREE.MeshStandardMaterial({ color: "#14161a", metalness: 0.08, roughness: 0.88 }),
+    voidM: new THREE.MeshStandardMaterial({ color: "#090b0f", metalness: 0.2, roughness: 0.84 }),
+    sealRed: new THREE.MeshStandardMaterial({ color: "#c41e1e", metalness: 0.05, roughness: 0.6 }),
+    mesh: new THREE.MeshStandardMaterial({ color: "#191c21", metalness: 0.65, roughness: 0.36, alphaMap: texs.perfAlpha, alphaTest: 0.42, side: THREE.DoubleSide }),
+    tag: new THREE.MeshStandardMaterial({ map: texs.tag, roughness: 0.72, metalness: 0.05, side: THREE.DoubleSide }),
+    seal: new THREE.MeshStandardMaterial({ map: texs.seal, roughness: 0.62, metalness: 0.04, side: THREE.DoubleSide }),
+  }), [texs])
+  const ledMats = useMemo(() => grid.map((l) => new THREE.MeshStandardMaterial({ color: l.c, emissive: l.c, emissiveIntensity: 3, toneMapped: false })), [grid])
+  const geos = useMemo(() => ({
+    box: new THREE.BoxGeometry(1, 1, 1),
+    plane: new THREE.PlaneGeometry(1, 1),
+    cyl12: new THREE.CylinderGeometry(1, 1, 1, 12),
+    cyl24: new THREE.CylinderGeometry(1, 1, 1, 24),
+    cyl6: new THREE.CylinderGeometry(1, 1, 1, 6),
+    torus: new THREE.TorusGeometry(1, 0.035, 6, 28),
+  }), [])
+  const louvreData = useMemo(() => {
+    const out: { p: V3; s: V3; r: V3 }[] = []
+    for (const sx of [-1, 1] as const)
+      for (const y0 of [0.18, 0.84])
+        for (const zc of [-0.115, 0.115])
+          for (let k = 0; k < 9; k++) out.push({ p: [sx * 0.2232, y0 + k * 0.021, zc], s: [0.0038, 0.011, 0.205], r: [0, 0, sx * 0.48] })
+    for (const y0 of [0.18, 0.84])
+      for (let k = 0; k < 9; k++) out.push({ p: [0, y0 + k * 0.021, -0.3475], s: [0.31, 0.011, 0.0038], r: [0.48, 0, 0] })
+    return out
+  }, [])
+  useEffect(() => {
+    leds.current = ledMats
+    const im = louvres.current
+    if (im) {
+      const dummy = new THREE.Object3D()
+      louvreData.forEach((v, i) => { dummy.position.set(...v.p); dummy.rotation.set(...v.r); dummy.scale.set(...v.s); dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix) })
+      im.instanceMatrix.needsUpdate = true
+    }
+    return () => {
+      Object.values(mats).forEach((m) => m.dispose())
+      ledMats.forEach((m) => m.dispose())
+      Object.values(geos).forEach((g) => g.dispose())
+      Object.values(texs).forEach((t) => t.dispose())
+    }
+  }, [mats, ledMats, geos, texs, louvreData])
   const groups = useMemo(() => SKILL_GROUPS.map((g) => ({ id: g.id, title: g.title[lang], items: g.items[lang] })), [lang])
   useFrame(({ clock }, dt) => {
     const t = clock.elapsedTime
     amount.current = reduced ? (open ? 1 : 0) : THREE.MathUtils.damp(amount.current, open ? 1 : 0, open ? 1.8 : 4, dt)
     const a = amount.current
     if (door.current) door.current.rotation.y = -easeOutCubic(clamp01(a * 2.2)) * 1.95
-    // baladeuse de l'enquêteur : éclaire la façade quand on inspecte
     if (work.current) work.current.intensity = a * 1.6
+    // coupure : les voyants meurent en cascade (de haut en bas, quelques ms d'écart)
+    const sc = sinceCut()
     leds.current.forEach((m, i) => {
-      if (m) m.emissiveIntensity = Math.sin(t * (3 + (i % 5)) + i * 1.7) > 0.2 ? 5 : 0.2
+      if (!m) return
+      const dead = powerOff() && sc > i * 18
+      m.emissiveIntensity = dead ? 0 : Math.sin(t * (3 + (i % 5)) + i * 1.7) > 0.2 ? 5 : 0.2
     })
   })
+  const B = (p: V3, s: V3, m: THREE.Material, cast = false, rot?: V3) => <mesh geometry={geos.box} material={m} position={p} scale={s} rotation={rot} castShadow={cast} receiveShadow />
+  const C = (p: V3, s: V3, m: THREE.Material, g: THREE.BufferGeometry = geos.cyl12, rot?: V3) => <mesh geometry={g} material={m} position={p} scale={s} rotation={rot} receiveShadow />
   return (
     <group position={[2.35, 0, -2.3]} rotation={[0, -0.25, 0]}>
-      {/* caisson ouvert à l'avant */}
-      <Box size={[0.45, 0.04, 0.7]} color="#14161a" metal={0.4} rough={0.45} position={[0, 1.18, 0]} />
-      <Box size={[0.45, 0.06, 0.7]} color="#14161a" metal={0.4} rough={0.45} position={[0, 0.03, 0]} />
-      <Box size={[0.02, 1.2, 0.7]} color="#14161a" metal={0.4} rough={0.45} position={[-0.215, 0.6, 0]} />
-      <Box size={[0.02, 1.2, 0.7]} color="#14161a" metal={0.4} rough={0.45} position={[0.215, 0.6, 0]} />
-      <Box size={[0.45, 1.2, 0.02]} color="#08090b" position={[0, 0.6, -0.34]} />
-      {groups.map((g, i) => (
-        <RackUnit
-          key={g.id}
-          index={i}
-          title={g.title}
-          items={g.items}
-          open={amount}
-          selected={sub === i}
-          onPick={() => onSub(sub === i ? null : i)}
-        />
+      {/* plinth & 4 levelling feet */}
+      {B([0, 0.038, 0], [0.422, 0.032, 0.668], mats.shell, true)}
+      {B([0, 0.057, 0], [0.442, 0.006, 0.692], mats.panel, true)}
+      {B([0, 0.038, 0.335], [0.37, 0.012, 0.003], mats.frame)}
+      {[-0.105, 0.105].map((x) => <group key={x}>{B([x, 0.038, 0.337], [0.11, 0.006, 0.002], mats.voidM)}</group>)}
+      {([-1, 1] as const).flatMap((sx) => ([-1, 1] as const).map((sz) => (
+        <group key={`${sx}${sz}`} position={[sx * 0.184, 0, sz * 0.304]}>
+          {C([0, 0.0035, 0], [0.018, 0.007, 0.018], mats.rubber)}
+          {C([0, 0.0145, 0], [0.0055, 0.015, 0.0055], mats.steel)}
+          {C([0, 0.017, 0], [0.0105, 0.005, 0.0105], mats.steel, geos.cyl6)}
+        </group>
+      )))}
+      {/* corner frame profiles with beveled outer edges (inner clear width 0.414 >= 0.41) */}
+      {([-1, 1] as const).flatMap((sx) => ([-1, 1] as const).map((sz) => (
+        <group key={`c${sx}${sz}`}>
+          {B([sx * 0.215, 0.61, sz * 0.338], [0.016, 1.1, 0.018], mats.frame, true)}
+          {B([sx * 0.221, 0.61, sz * 0.345], [0.0055, 1.1, 0.0055], mats.accent, false, [0, Math.PI / 4, 0])}
+        </group>
+      )))}
+      {/* top panel, beveled cornice, 2 fan grilles & 2 rear brush cable entries */}
+      {B([0, 1.178, 0], [0.442, 0.036, 0.692], mats.shell, true)}
+      {B([0, 1.197, 0], [0.422, 0.004, 0.672], mats.panel)}
+      {([-1, 1] as const).map((s) => (
+        <group key={`tb${s}`}>
+          {B([s * 0.221, 1.195, 0], [0.006, 0.006, 0.69], mats.accent, false, [0, 0, Math.PI / 4])}
+          {B([0, 1.195, s * 0.346], [0.44, 0.006, 0.006], mats.accent, false, [Math.PI / 4, 0, 0])}
+        </group>
       ))}
-      {/* surface de cadrage de la baie entière */}
+      {[0.13, -0.07].map((fz) => (
+        <group key={fz} position={[0, 1.199, fz]}>
+          {B([0, 0, 0], [0.176, 0.003, 0.176], mats.frame)}
+          {C([0, 0.0012, 0], [0.076, 0.002, 0.076], mats.voidM, geos.cyl24)}
+          {C([0, 0.002, 0], [0.02, 0.003, 0.02], mats.panel)}
+          {[0.034, 0.053, 0.072].map((r) => (
+            <mesh key={r} geometry={geos.torus} material={mats.accent} position={[0, 0.0028, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[r, r, 0.055]} />
+          ))}
+          {B([0, 0.0028, 0], [0.154, 0.002, 0.0028], mats.accent, false, [0, Math.PI / 4, 0])}
+          {B([0, 0.0028, 0], [0.154, 0.002, 0.0028], mats.accent, false, [0, -Math.PI / 4, 0])}
+          {([-1, 1] as const).flatMap((sx) => ([-1, 1] as const).map((sz) => (
+            <group key={`s${sx}${sz}`}>{C([sx * 0.075, 0.002, sz * 0.075], [0.004, 0.0025, 0.004], mats.steel, geos.cyl6)}</group>
+          )))}
+        </group>
+      ))}
+      {[-0.105, 0.105].map((bx) => (
+        <group key={bx} position={[bx, 1.199, -0.258]}>
+          {B([0, 0, 0], [0.162, 0.004, 0.058], mats.accent)}
+          {B([0, 0.0008, 0], [0.146, 0.004, 0.042], mats.voidM)}
+          {B([0, 0.0014, -0.0105], [0.144, 0.0046, 0.017], mats.rubber)}
+          {B([0, 0.0014, 0.0105], [0.144, 0.0046, 0.017], mats.rubber)}
+          {C([-0.075, 0.0024, 0], [0.0035, 0.002, 0.0035], mats.steel, geos.cyl6)}
+          {C([0.075, 0.0024, 0], [0.0035, 0.002, 0.0035], mats.steel, geos.cyl6)}
+        </group>
+      ))}
+      {/* side panels with recessed vent louvre bays, lift handles & cam locks */}
+      {([-1, 1] as const).map((sx) => (
+        <group key={`sp${sx}`}>
+          {B([sx * 0.216, 0.61, 0], [0.01, 1.076, 0.656], mats.panel, true)}
+          {B([sx * 0.222, 1.142, 0], [0.003, 0.014, 0.646], mats.frame)}
+          {B([sx * 0.222, 0.078, 0], [0.003, 0.014, 0.646], mats.frame)}
+          {B([sx * 0.222, 0.61, 0.316], [0.003, 1.052, 0.014], mats.frame)}
+          {B([sx * 0.222, 0.61, -0.316], [0.003, 1.052, 0.014], mats.frame)}
+          {[0.264, 0.924].map((yb) => (
+            <group key={yb}>
+              {B([sx * 0.2216, yb, 0], [0.002, 0.195, 0.455], mats.voidM)}
+              {B([sx * 0.2224, yb, 0], [0.003, 0.198, 0.016], mats.panel)}
+            </group>
+          ))}
+          {B([sx * 0.2225, 0.6, 0], [0.003, 0.056, 0.148], mats.accent)}
+          {B([sx * 0.2236, 0.6, 0], [0.0018, 0.042, 0.132], mats.voidM)}
+          {B([sx * 0.2244, 0.613, 0], [0.0045, 0.008, 0.122], mats.steel)}
+          {C([sx * 0.2232, 1.116, 0.24], [0.0065, 0.003, 0.0065], mats.steel, geos.cyl12, [0, 0, Math.PI / 2])}
+          {C([sx * 0.2232, 1.116, -0.24], [0.0065, 0.003, 0.0065], mats.steel, geos.cyl12, [0, 0, Math.PI / 2])}
+        </group>
+      ))}
+      {/* rear panel with vent recesses, latch & knockouts + shared louvres */}
+      {B([0, 0.61, -0.34], [0.422, 1.096, 0.012], mats.shell, true)}
+      {B([0, 0.264, -0.3462], [0.33, 0.195, 0.002], mats.voidM)}
+      {B([0, 0.924, -0.3462], [0.33, 0.195, 0.002], mats.voidM)}
+      {B([0.16, 0.6, -0.348], [0.022, 0.085, 0.005], mats.accent)}
+      {C([0.16, 0.625, -0.351], [0.006, 0.003, 0.006], mats.steel, geos.cyl12, [Math.PI / 2, 0, 0])}
+      {[-0.1, 0.1].map((kx) => <group key={kx}>{B([kx, 0.1, -0.347], [0.095, 0.042, 0.003], mats.frame)}</group>)}
+      <instancedMesh ref={louvres} args={[geos.box, mats.frame, louvreData.length]} frustumCulled={false} />
+      {[0.19, 0.62, 1.05].map((hy) => <group key={hy}>{B([-0.2245, hy, 0.341], [0.003, 0.028, 0.018], mats.frame)}</group>)}
+      <mesh geometry={geos.plane} material={mats.seal} position={[0.2255, 0.8, 0.308]} rotation={[0, Math.PI / 2, 0]} scale={[0.074, 0.026, 1]} />
+      {groups.map((g, i) => (
+        <RackUnit key={g.id} index={i} title={g.title} items={g.items} open={amount} selected={sub === i} onPick={() => onSub(sub === i ? null : i)} reduced={reduced} />
+      ))}
+      <RackInterior />
       <mesh ref={anchorRef("competences")} position={[0, 0.6, 0.508]} visible={false} raycast={() => null}>
         <planeGeometry args={[0.41, 1.05]} />
         <meshBasicMaterial />
       </mesh>
       <pointLight ref={work} position={[0.05, 0.65, 1.7]} color="#e8eeff" intensity={0} distance={3.2} decay={1.2} />
-      {/* porte (charnière à gauche) avec ses LED */}
+      {/* front perforated mesh door (hinged left at x=-0.225, inner face z=0.346 >= 0.34) */}
       <group ref={door} position={[-0.225, 0, 0.35]}>
-        <Box size={[0.45, 1.2, 0.02]} color="#191c21" metal={0.5} rough={0.4} position={[0.225, 0.6, 0]} />
-        {[0.15, 0.4, 0.65, 0.9].map((y) => (
-          <Box key={y} size={[0.4, 0.008, 0.01]} color="#2c3038" position={[0.225, y, 0.012]} shadow={false} />
+        {B([0.022, 0.627, 0.004], [0.044, 1.138, 0.016], mats.panel, true)}
+        {B([0.428, 0.627, 0.004], [0.044, 1.138, 0.016], mats.panel, true)}
+        {B([0.225, 1.154, 0.004], [0.362, 0.084, 0.016], mats.panel, true)}
+        {B([0.225, 0.084, 0.004], [0.362, 0.052, 0.016], mats.panel, true)}
+        {B([0.045, 0.611, 0.0125], [0.004, 1.01, 0.002], mats.steel)}
+        {B([0.405, 0.611, 0.0125], [0.004, 1.01, 0.002], mats.steel)}
+        {B([0.225, 0.44, 0.003], [0.362, 0.008, 0.005], mats.frame)}
+        {B([0.225, 0.78, 0.003], [0.362, 0.008, 0.005], mats.frame)}
+        <mesh geometry={geos.plane} material={mats.mesh} position={[0.225, 0.611, 0.007]} scale={[0.362, 1.002, 1]} castShadow receiveShadow />
+        {[0.19, 0.62, 1.05].map((hy) => (
+          <group key={hy}>
+            {C([0.001, hy, 0.008], [0.0052, 0.036, 0.0052], mats.accent)}
+            {C([0.001, hy, 0.008], [0.0026, 0.042, 0.0026], mats.steel)}
+            {B([0.011, hy, 0.0125], [0.018, 0.028, 0.0025], mats.frame)}
+          </group>
         ))}
-        {grid.map((l, i) => (
-          <mesh key={i} position={l.p}>
-            <boxGeometry args={[0.025, 0.012, 0.004]} />
-            <meshStandardMaterial
-              ref={(m) => {
-                if (m) leds.current[i] = m
-              }}
-              color={l.c}
-              emissive={l.c}
-              emissiveIntensity={3}
-              toneMapped={false}
-            />
-          </mesh>
-        ))}
-        <mesh position={[0.375, 1.05, 0.015]} rotation={[0, 0, 0.12]}>
-          <planeGeometry args={[0.16, 0.08]} />
-          <meshStandardMaterial map={tag} side={THREE.DoubleSide} />
-        </mesh>
+        {/* swing handle with key lock */}
+        {B([0.428, 0.6, 0.0145], [0.026, 0.142, 0.006], mats.frame)}
+        {B([0.428, 0.585, 0.0178], [0.016, 0.098, 0.002], mats.voidM)}
+        {B([0.428, 0.592, 0.021], [0.013, 0.088, 0.008], mats.accent, true)}
+        {B([0.428, 0.562, 0.0255], [0.011, 0.024, 0.002], mats.steel)}
+        {C([0.428, 0.652, 0.0185], [0.0075, 0.004, 0.0075], mats.steel, geos.cyl12, [Math.PI / 2, 0, 0])}
+        {B([0.428, 0.652, 0.0208], [0.0018, 0.0075, 0.001], mats.voidM)}
+        {/* compact status LED panel */}
+        {B([0.145, 1.154, 0.013], [0.188, 0.048, 0.004], mats.accent)}
+        {B([0.145, 1.154, 0.0152], [0.176, 0.038, 0.0015], mats.voidM)}
+        {grid.map((l, i) => <mesh key={i} geometry={geos.box} material={ledMats[i]} position={l.p} scale={[0.011, 0.0055, 0.0024]} />)}
+        {/* evidence label + door half of red-and-white seal tape across door gap */}
+        <mesh geometry={geos.plane} material={mats.tag} position={[0.348, 1.154, 0.0145]} rotation={[0, 0, -0.04]} scale={[0.115, 0.054, 1]} />
+        <mesh geometry={geos.plane} material={mats.seal} position={[0.412, 0.8, 0.0138]} scale={[0.076, 0.026, 1]} />
+        {B([0.451, 0.8, 0.0045], [0.0014, 0.026, 0.0185], mats.sealRed)}
       </group>
     </group>
   )
@@ -498,6 +1164,13 @@ function openLink(i: number) {
     a.download = "Mateo_Busalli_CV.pdf"
     a.click()
   } else window.open(BADGE_LINKS[i], "_blank", "noopener")
+}
+
+/** Rend un sous-arbre transparent au curseur (le raycast l'ignore) */
+const noRaycast = (g: THREE.Group | null) => {
+  g?.traverse((o) => {
+    o.raycast = () => {}
+  })
 }
 
 function Badge({ flipped, reduced, lang }: { flipped: boolean; reduced: boolean; lang: "fr" | "en" }) {
@@ -534,6 +1207,7 @@ function Badge({ flipped, reduced, lang }: { flipped: boolean; reduced: boolean;
   )
   // le cordon : fixe sur la table, son bout suit la pince de la carte
   const strap = useRef<THREE.Mesh>(null)
+  const lanyardTex = useLanyardTexture()
   const clipLocal = useMemo(() => new THREE.Vector3(0, 0, -0.137), [])
   const clipPos = useMemo(() => new THREE.Vector3(), [])
   const lastClip = useMemo(() => new THREE.Vector3(9, 9, 9), [])
@@ -575,7 +1249,9 @@ function Badge({ flipped, reduced, lang }: { flipped: boolean; reduced: boolean;
       const out = end.clone().add(new THREE.Vector3(0, 0, -0.03))
       const mid = out.clone().lerp(table[0], 0.45)
       mid.y = Math.max(0.006, end.y * 0.45)
-      const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([end, out, mid, table[0], table[1], table[2], table[3], table[4]]), 56, 0.0055, 6)
+      // construit depuis le bout posé au sol : orientation du ruban et texture y sont
+      // ancrées, seule la portion près de la pince suit la carte
+      const geo = lanyardGeometry([table[4], table[3], table[2], table[1], table[0], mid, out, end])
       strap.current.geometry.dispose()
       strap.current.geometry = geo
     }
@@ -605,19 +1281,12 @@ function Badge({ flipped, reduced, lang }: { flipped: boolean; reduced: boolean;
           document.body.style.cursor = ""
         }}
       >
-        {/* fente + pince métallique reliée au cordon */}
-        {[0.0013, -0.0013].map((y) => (
-          <mesh key={y} position={[0, y, -0.106]} rotation={[y > 0 ? -Math.PI / 2 : Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[0.034, 0.007]} />
-            <meshStandardMaterial color="#111" roughness={0.6} />
-          </mesh>
-        ))}
-        <Box size={[0.016, 0.004, 0.028]} color="#c4c8ce" metal={0.5} rough={0.35} position={[0, 0, -0.116]} />
-        {/* anneau couché : le cordon passe dedans */}
-        <mesh position={[0, 0, -0.137]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.008, 0.0018, 8, 20]} />
-          <meshStandardMaterial color="#c4c8ce" metalness={0.5} roughness={0.35} />
-        </mesh>
+        {/* porte-badge rigide, attache et anneau où passe le cordon (modèle Gemini) :
+            ignoré par le curseur, sinon ses feuilles transparentes recouvrent les
+            boutons du verso et volent leurs clics */}
+        <group ref={noRaycast}>
+          <BadgeHolder />
+        </group>
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.0008, 0]} castShadow receiveShadow>
           <planeGeometry args={[0.16, 0.24]} />
           <meshStandardMaterial map={front} roughness={0.4} />
@@ -651,9 +1320,9 @@ function Badge({ flipped, reduced, lang }: { flipped: boolean; reduced: boolean;
           ))}
         </mesh>
       </group>
-      <mesh ref={strap} castShadow>
+      <mesh ref={strap} castShadow receiveShadow>
         <bufferGeometry />
-        <meshStandardMaterial color="#1d3a8a" roughness={0.8} />
+        <meshStandardMaterial map={lanyardTex} roughness={0.8} side={THREE.DoubleSide} />
       </mesh>
       <pointLight ref={work} position={[0, 0.5, 0.15]} color="#fff6e6" intensity={0} distance={1.4} decay={1.2} />
     </group>
@@ -775,6 +1444,169 @@ function folderUnder(e: ThreeEvent<PointerEvent | MouseEvent>) {
 const READ_POS = new THREE.Vector3(1.38, 1.3, 0.2)
 const READ_NORMAL = new THREE.Vector3(1, 0.42, 0.42).normalize()
 
+/* Armoire à dossiers suspendus (modèle conçu avec Gemini) : caisson à
+   bords roulés, socle en retrait, deux tiroirs fermés à poignée, porte-
+   étiquette et serrure ; tiroir du haut à glissières télescopiques.
+   Toutes ces pièces ignorent le curseur : la sélection passe par des zones
+   invisibles (dans Cabinet), le survol et le clic des dossiers par leurs
+   propres zones de prise. */
+function CabinetBody() {
+  const m = useMemo(
+    () => ({
+      body: new THREE.MeshStandardMaterial({ color: "#59606b", metalness: 0.55, roughness: 0.44 }),
+      inner: new THREE.MeshStandardMaterial({ color: "#4b525c", metalness: 0.52, roughness: 0.5 }),
+      trim: new THREE.MeshStandardMaterial({ color: "#66707c", metalness: 0.62, roughness: 0.38 }),
+      dark: new THREE.MeshStandardMaterial({ color: "#3a4048", metalness: 0.45, roughness: 0.62 }),
+      chrome: new THREE.MeshStandardMaterial({ color: "#c9ccd2", metalness: 0.9, roughness: 0.2 }),
+      paper: new THREE.MeshStandardMaterial({ color: "#ece8df", metalness: 0.0, roughness: 0.88 }),
+    }),
+    []
+  )
+  useEffect(() => () => Object.values(m).forEach((mat) => mat.dispose()), [m])
+  const noRay = () => null
+  const box = (k: string, pos: V3, size: V3, mat: THREE.MeshStandardMaterial) => (
+    <mesh key={k} position={pos} material={mat} castShadow receiveShadow raycast={noRay}>
+      <boxGeometry args={size} />
+    </mesh>
+  )
+  const cyl = (k: string, pos: V3, r: number, h: number, mat: THREE.MeshStandardMaterial, rot?: V3) => (
+    <mesh key={k} position={pos} rotation={rot} material={mat} castShadow receiveShadow raycast={noRay}>
+      <cylinderGeometry args={[r, r, h, 12]} />
+    </mesh>
+  )
+  const dh = 0.368
+  const dw = 0.52
+  const fx = 0.304
+  return (
+    <group>
+      {/* recessed kick plinth & bottom plate */}
+      {box("plinth", [-0.02, 0.04, 0], [0.56, 0.08, 0.52], m.dark)}
+      {box("base", [0, 0.09, 0], [0.62, 0.02, 0.56], m.inner)}
+      {/* outer carcass: back, side panels, rolled front vertical edges */}
+      {box("back", [-0.303, 0.7, 0], [0.014, 1.2, 0.532], m.inner)}
+      {([-1, 1] as const).map((s) => (
+        <group key={`s${s}`}>
+          {box("wall", [-0.004, 0.7, s * 0.273], [0.612, 1.2, 0.014], m.body)}
+          {cyl("stile", [0.302, 0.7, s * 0.273], 0.0075, 1.2, m.trim)}
+          {/* subtle stamped ribs on outer side panels */}
+          {box("rib-v1", [-0.24, 0.7, s * 0.2815], [0.014, 1.06, 0.003], m.inner)}
+          {box("rib-v2", [0.23, 0.7, s * 0.2815], [0.014, 1.06, 0.003], m.inner)}
+          {box("rib-h1", [-0.005, 0.528, s * 0.2815], [0.456, 0.016, 0.003], m.inner)}
+          {box("rib-h2", [-0.005, 0.93, s * 0.2815], [0.456, 0.016, 0.003], m.inner)}
+          {/* fixed cabinet slide channel inside top open bay */}
+          {box("track", [-0.004, 1.1, s * 0.263], [0.57, 0.034, 0.004], m.chrome)}
+        </group>
+      ))}
+      {/* lower recess core, horizontal divider rails & top cavity floor/back */}
+      {box("core", [-0.008, 0.515, 0], [0.574, 0.83, 0.53], m.dark)}
+      {box("rail-bot", [0.292, 0.118, 0], [0.024, 0.036, 0.53], m.body)}
+      {box("rail-mid", [0.292, 0.528, 0], [0.024, 0.02, 0.53], m.body)}
+      {box("rail-top", [0.292, 0.93, 0], [0.024, 0.02, 0.53], m.body)}
+      {box("cavity-floor", [-0.008, 0.935, 0], [0.574, 0.01, 0.53], m.dark)}
+      {box("cavity-back", [-0.294, 1.12, 0], [0.004, 0.356, 0.528], m.dark)}
+      {/* overhanging top panel with beveled crown & rolled front edge */}
+      {box("top-main", [0.005, 1.308, 0], [0.63, 0.016, 0.572], m.trim)}
+      {box("top-crown", [0.003, 1.318, 0], [0.614, 0.004, 0.556], m.body)}
+      {cyl("top-roll", [0.319, 1.308, 0], 0.008, 0.57, m.trim, [Math.PI / 2, 0, 0])}
+      {/* lock cylinder on top front corner */}
+      {cyl("lock-bezel", [0.327, 1.308, 0.244], 0.01, 0.008, m.chrome, [0, 0, Math.PI / 2])}
+      {cyl("lock-plug", [0.3315, 1.308, 0.244], 0.007, 0.003, m.trim, [0, 0, Math.PI / 2])}
+      {box("lock-slot", [0.3332, 1.308, 0.244], [0.002, 0.008, 0.002], m.dark)}
+      {/* two closed lower drawers */}
+      {[0.326, 0.728].map((fy) => (
+        <group key={`d${fy}`}>
+          {box("face", [fx, fy, 0], [0.018, dh, dw], m.body)}
+          {box("ft", [fx + 0.012, fy + dh / 2 - 0.009, 0], [0.006, 0.018, dw], m.trim)}
+          {box("fb", [fx + 0.012, fy - dh / 2 + 0.009, 0], [0.006, 0.018, dw], m.trim)}
+          {box("fl", [fx + 0.012, fy, -dw / 2 + 0.009], [0.006, dh - 0.036, 0.018], m.trim)}
+          {box("fr", [fx + 0.012, fy, dw / 2 - 0.009], [0.006, dh - 0.036, 0.018], m.trim)}
+          {/* label holder with paper card & top slot */}
+          {box("lbl-paper", [fx + 0.01, fy + 0.09, 0], [0.002, 0.044, 0.11], m.paper)}
+          {box("lbl-slot", [fx + 0.0115, fy + 0.109, 0], [0.002, 0.004, 0.104], m.dark)}
+          {box("lbl-b", [fx + 0.012, fy + 0.0645, 0], [0.006, 0.007, 0.124], m.chrome)}
+          {box("lbl-t", [fx + 0.012, fy + 0.115, 0], [0.006, 0.006, 0.124], m.chrome)}
+          {box("lbl-l", [fx + 0.012, fy + 0.09, -0.0585], [0.006, 0.044, 0.007], m.chrome)}
+          {box("lbl-r", [fx + 0.012, fy + 0.09, 0.0585], [0.006, 0.044, 0.007], m.chrome)}
+          {/* bar pull handle with escutcheon & thumb latch */}
+          {box("h-plate", [fx + 0.011, fy + 0.006, 0], [0.004, 0.03, 0.166], m.dark)}
+          {box("h-p1", [fx + 0.023, fy + 0.006, -0.068], [0.02, 0.014, 0.014], m.chrome)}
+          {box("h-p2", [fx + 0.023, fy + 0.006, 0.068], [0.02, 0.014, 0.014], m.chrome)}
+          {box("h-bar", [fx + 0.0385, fy + 0.006, 0], [0.011, 0.017, 0.156], m.chrome)}
+          {box("h-latch", [fx + 0.029, fy + 0.006, 0.046], [0.008, 0.011, 0.02], m.dark)}
+        </group>
+      ))}
+    </group>
+  )
+}
+
+function DrawerShell() {
+  const m = useMemo(
+    () => ({
+      body: new THREE.MeshStandardMaterial({ color: "#59606b", metalness: 0.55, roughness: 0.44 }),
+      inner: new THREE.MeshStandardMaterial({ color: "#4b525c", metalness: 0.52, roughness: 0.5 }),
+      trim: new THREE.MeshStandardMaterial({ color: "#66707c", metalness: 0.62, roughness: 0.38 }),
+      dark: new THREE.MeshStandardMaterial({ color: "#3a4048", metalness: 0.48, roughness: 0.6 }),
+      chrome: new THREE.MeshStandardMaterial({ color: "#c9ccd2", metalness: 0.9, roughness: 0.2 }),
+      paper: new THREE.MeshStandardMaterial({ color: "#ece8df", metalness: 0.0, roughness: 0.88 }),
+    }),
+    []
+  )
+  useEffect(() => () => Object.values(m).forEach((mat) => mat.dispose()), [m])
+  const noRay = () => null
+  const box = (k: string, pos: V3, size: V3, mat: THREE.MeshStandardMaterial) => (
+    <mesh key={k} position={pos} material={mat} castShadow receiveShadow raycast={noRay}>
+      <boxGeometry args={size} />
+    </mesh>
+  )
+  const dh = 0.356
+  const dw = 0.52
+  const fx = 0.001
+  return (
+    <group>
+      {/* drawer bottom pan & underside stiffening ribs */}
+      {box("bottom", [-0.328, -0.146, 0], [0.64, 0.012, 0.478], m.dark)}
+      {box("b-rib1", [-0.328, -0.1545, -0.14], [0.58, 0.005, 0.024], m.inner)}
+      {box("b-rib2", [-0.328, -0.1545, 0.14], [0.58, 0.005, 0.024], m.inner)}
+      {/* back wall & top folded lip */}
+      {box("back", [-0.654, -0.001, 0], [0.012, 0.302, 0.498], m.inner)}
+      {box("back-lip", [-0.654, 0.154, 0], [0.014, 0.008, 0.498], m.trim)}
+      {/* side walls, hanging-folder rails & exterior telescopic slide rails */}
+      {([-1, 1] as const).map((s) => (
+        <group key={`w${s}`}>
+          {box("side", [-0.328, -0.001, s * 0.244], [0.64, 0.302, 0.01], m.inner)}
+          {box("side-lip", [-0.328, 0.144, s * 0.251], [0.64, 0.012, 0.004], m.trim)}
+          {box("rail", [-0.329, 0.155, s * 0.2385], [0.638, 0.01, 0.011], m.chrome)}
+          {box("rc-f", [-0.01, 0.155, s * 0.2465], [0.012, 0.012, 0.005], m.dark)}
+          {box("rc-b", [-0.646, 0.155, s * 0.2465], [0.012, 0.012, 0.005], m.dark)}
+          {/* telescopic ball-bearing slides on outer walls */}
+          {box("sl-out", [-0.33, -0.02, s * 0.252], [0.636, 0.036, 0.006], m.dark)}
+          {box("sl-in", [-0.362, -0.02, s * 0.2575], [0.58, 0.018, 0.005], m.chrome)}
+          {box("sl-stop", [-0.06, -0.02, s * 0.2575], [0.022, 0.02, 0.005], m.dark)}
+        </group>
+      ))}
+      {/* recessed front panel */}
+      {box("face", [fx, 0, 0], [0.018, dh, dw], m.body)}
+      {box("ft", [fx + 0.012, dh / 2 - 0.009, 0], [0.006, 0.018, dw], m.trim)}
+      {box("fb", [fx + 0.012, -dh / 2 + 0.009, 0], [0.006, 0.018, dw], m.trim)}
+      {box("fl", [fx + 0.012, 0, -dw / 2 + 0.009], [0.006, dh - 0.036, 0.018], m.trim)}
+      {box("fr", [fx + 0.012, 0, dw / 2 - 0.009], [0.006, dh - 0.036, 0.018], m.trim)}
+      {/* label holder with paper card & top slot */}
+      {box("lbl-paper", [fx + 0.01, 0.086, 0], [0.002, 0.044, 0.11], m.paper)}
+      {box("lbl-slot", [fx + 0.0115, 0.105, 0], [0.002, 0.004, 0.104], m.dark)}
+      {box("lbl-b", [fx + 0.012, 0.0605, 0], [0.006, 0.007, 0.124], m.chrome)}
+      {box("lbl-t", [fx + 0.012, 0.111, 0], [0.006, 0.006, 0.124], m.chrome)}
+      {box("lbl-l", [fx + 0.012, 0.086, -0.0585], [0.006, 0.044, 0.007], m.chrome)}
+      {box("lbl-r", [fx + 0.012, 0.086, 0.0585], [0.006, 0.044, 0.007], m.chrome)}
+      {/* bar pull handle with escutcheon & thumb latch */}
+      {box("h-plate", [fx + 0.011, 0.004, 0], [0.004, 0.03, 0.166], m.dark)}
+      {box("h-p1", [fx + 0.023, 0.004, -0.068], [0.02, 0.014, 0.014], m.chrome)}
+      {box("h-p2", [fx + 0.023, 0.004, 0.068], [0.02, 0.014, 0.014], m.chrome)}
+      {box("h-bar", [fx + 0.0385, 0.004, 0], [0.011, 0.017, 0.156], m.chrome)}
+      {box("h-latch", [fx + 0.029, 0.004, 0.046], [0.008, 0.011, 0.02], m.dark)}
+    </group>
+  )
+}
+
 function Cabinet({
   focused,
   sub,
@@ -790,7 +1622,11 @@ function Cabinet({
 }) {
   const drawer = useRef<THREE.Group>(null)
   const lamp = useRef<THREE.PointLight>(null)
-  const progress = useProgress(2.2, 0.8)
+  // tiroir du haut : entrouvert au repos, il s'ouvre en grand au survol (vue d'ensemble) et en gros plan
+  const hovered = useRef(false)
+  const openT = useRef(0)
+  const openV = useRef(0)
+  const { reduced } = useContext(Ctx)
   const [hover, setHover] = useState<number | null>(null)
   const folders = useMemo(() => cabinetFolders(lang), [lang])
   const anchorQuat = useMemo(() => {
@@ -809,9 +1645,21 @@ function Cabinet({
     const y = z.clone().cross(x)
     return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z))
   }, [])
-  useFrame(({ clock }, dt) => {
-    if (drawer.current)
-      drawer.current.position.x = 0.32 + easeOutBack(progress(clock.elapsedTime)) * 0.6
+  useFrame((_, dt) => {
+    // au repos il reste entrouvert (dossiers visibles), jamais tout à fait fermé
+    const goal = focused || (hovered.current && fx.idle && !fx.peek) ? 1 : 0.32
+    if (reduced) openT.current = goal
+    else {
+      // ressort : sortie avec un léger dépassement ; fermeture qui bute sans rebond
+      const h = Math.min(dt, 1 / 30)
+      openV.current += ((goal - openT.current) * 70 - openV.current * 12) * h
+      openT.current += openV.current * h
+      if (openT.current < 0) {
+        openT.current = 0
+        openV.current = 0
+      }
+    }
+    if (drawer.current) drawer.current.position.x = 0.32 + openT.current * 0.6
     if (lamp.current) lamp.current.intensity = THREE.MathUtils.damp(lamp.current.intensity, focused && sub !== null ? 0.9 : 0, 3, dt)
   })
   useEffect(() => {
@@ -821,14 +1669,13 @@ function Cabinet({
     document.body.style.cursor = focused && sub === null && hover !== null ? "pointer" : ""
   }, [focused, hover, sub])
   return (
-    <group position={[-2.62, 0, -1.3]}>
-      <Box size={[0.62, 1.32, 0.56]} color="#59606b" metal={0.55} rough={0.45} position={[0, 0.66, 0]} />
-      {[0.3, 0.72].map((y) => (
-        <group key={y}>
-          <Box size={[0.01, 0.38, 0.5]} color="#66707c" metal={0.6} rough={0.4} position={[0.315, y, 0]} />
-          <Box size={[0.03, 0.025, 0.14]} color="#c9ccd2" metal={0.9} rough={0.2} position={[0.335, y + 0.1, 0]} />
-        </group>
-      ))}
+    <group position={[-2.62, 0, -1.3]} onPointerEnter={() => (hovered.current = true)} onPointerLeave={() => (hovered.current = false)}>
+      <CabinetBody />
+      {/* zone de sélection invisible (vue d'ensemble : survol + clic de l'armoire) */}
+      <mesh position={[0, 0.66, 0]}>
+        <boxGeometry args={[0.62, 1.32, 0.56]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>
       {/* double page du dossier ouvert : cadrage caméra + surface du DOM */}
       <mesh ref={anchorRef("folder-read")} position={READ_POS} quaternion={readQuat} raycast={() => null}>
         <planeGeometry args={[0.1, 0.1]} />
@@ -856,16 +1703,21 @@ function Cabinet({
           onSub(i)
         }}
       >
-        {/* caisson creux : fond, flancs, arrière, façade */}
-        <Box size={[0.66, 0.012, 0.5]} color="#3a4048" metal={0.5} rough={0.6} position={[-0.33, -0.144, 0]} />
-        {[-0.244, 0.244].map((z) => (
-          <Box key={z} size={[0.66, 0.3, 0.012]} color="#4b525c" metal={0.5} rough={0.5} position={[-0.33, 0, z]} />
-        ))}
-        <Box size={[0.012, 0.3, 0.5]} color="#4b525c" metal={0.5} rough={0.5} position={[-0.654, 0, 0]} />
-        <Box size={[0.02, 0.36, 0.52]} color="#66707c" metal={0.6} rough={0.4} position={[0.0, 0, 0]} />
-        <Box size={[0.03, 0.025, 0.14]} color="#c9ccd2" metal={0.9} rough={0.2} position={[0.02, 0.1, 0]} />
-        {[-0.238, 0.238].map((z) => (
-          <Box key={z} size={[0.62, 0.01, 0.014]} color="#9aa0a8" metal={0.8} rough={0.3} position={[-0.33, 0.155, z]} />
+        <DrawerShell />
+        {/* zones invisibles du tiroir (fond, flancs, façade) : sélection depuis la
+            pièce ; les dossiers restent détectés (folderUnder parcourt tous les impacts) */}
+        {(
+          [
+            [[0.66, 0.012, 0.5], [-0.33, -0.144, 0]],
+            [[0.66, 0.3, 0.012], [-0.33, 0, -0.244]],
+            [[0.66, 0.3, 0.012], [-0.33, 0, 0.244]],
+            [[0.02, 0.36, 0.52], [0, 0, 0]],
+          ] as [V3, V3][]
+        ).map(([size, pos], k) => (
+          <mesh key={k} position={pos}>
+            <boxGeometry args={size} />
+            <meshBasicMaterial visible={false} />
+          </mesh>
         ))}
         {folders.map((f, i) => (
           <CabinetFolderMesh
@@ -954,7 +1806,14 @@ function CabinetFolderMesh({
   const under = useMemo(() => sheetTexture(i), [i])
   // fiche + feuille imprimées : elles sont dans le dossier, fermé ou ouvert
   const doc = useMemo(() => docIn ?? folderDoc(lang, i), [docIn, lang, i])
-  const pages = useMemo(() => folderPagesTextures(doc, i), [doc, i])
+  // pleine définition seulement pour un dossier qu'on a ouvert (sinon ~18 Mpx de
+  // textures à créer et envoyer au GPU au chargement, pour des pages vues de loin)
+  const [hiRes, setHiRes] = useState(false)
+  useEffect(() => {
+    // dès le survol : la version nette est prête avant que le dossier ne sorte
+    if (active || hovered) setHiRes(true)
+  }, [active, hovered])
+  const pages = useMemo(() => folderPagesTextures(doc, i, hiRes ? 1 : 0.28), [doc, i, hiRes])
   useEffect(() => () => pages.dispose(), [pages])
   const [hot, setHot] = useState<number | null>(null)
   // orientations : contenu à l'endroit une fois le dossier ouvert en livre
@@ -1015,6 +1874,12 @@ function CabinetFolderMesh({
     const a = easeOutCubic(clamp01(fly.current / 0.35))
     const b = easeInOutCubic(clamp01((fly.current - 0.35) / 0.65))
     tmp.raised.copy(rest.pos).addScaledVector(out, a + (lift.current * hoverLift) / out.length())
+    // dans le tiroir, les dossiers sont un peu raccourcis et abaissés : ils tiennent
+    // entre le fond du tiroir et le plateau de l'armoire, sans bouger quand il coulisse
+    if (!restAt) {
+      tmp.raised.y -= 0.03 * (1 - a)
+      g.scale.y = THREE.MathUtils.lerp(0.88, 1, a)
+    }
     g.position.lerpVectors(tmp.raised, tmp.book, b)
     g.quaternion.slerpQuaternions(rest.quat, tmp.bookQ, b)
 
@@ -1024,13 +1889,15 @@ function CabinetFolderMesh({
   })
   return (
     <group ref={ref} position={rest.pos} quaternion={rest.quat}>
-      {/* zones de prise : l'onglet (prioritaire, jamais masqué car décalé) */}
-      <mesh position={[tabX, 0.168, 0]} userData={{ folderTab: i }}>
+      {/* zones de prise : l'onglet (prioritaire, jamais masqué car décalé).
+          Dossier ouvert : désactivées, sinon elles passent devant la feuille
+          et volent le clic des liens imprimés */}
+      <mesh position={[tabX, 0.168, 0]} userData={{ folderTab: i }} raycast={active ? NO_RAY : MESH_RAY}>
         <boxGeometry args={[0.12, 0.06, 0.02]} />
         <meshBasicMaterial visible={false} />
       </mesh>
       {/* corps du dossier (priorité plus faible que les onglets) */}
-      <mesh position={[0, 0, 0]} userData={{ folderBody: i }}>
+      <mesh position={[0, 0, 0]} userData={{ folderBody: i }} raycast={active ? NO_RAY : MESH_RAY}>
         <boxGeometry args={[0.4, 0.28, 0.02]} />
         <meshBasicMaterial visible={false} />
       </mesh>
@@ -1074,8 +1941,8 @@ function CabinetFolderMesh({
                     a.download = b.href.split("/").pop() ?? ""
                     a.click()
                   } else {
-                    window.history.pushState({}, "", b.href)
-                    window.dispatchEvent(new PopStateEvent("popstate"))
+                    // navigation confiée au routeur (la page écoute cet événement)
+                    window.dispatchEvent(new CustomEvent("mb:navigate", { detail: b.href }))
                   }
                 }}
               >
@@ -1118,144 +1985,484 @@ function CabinetFolderMesh({
 
 /* ─── Décor ────────────────────────────────────────────────── */
 
-function Desk() {
+/* Bureau et lampe d'architecte (modèles et éclairage conçus avec Gemini) :
+   plateau en noyer biseauté, piètement acier, voile de fond, caisson à
+   tiroirs ; lampe à bras équilibrés par ressorts. Éclairage « film noir » :
+   spot chaud à cône serré et ombres nettes, faible remplissage, faisceau
+   visible additif. Le nombre de lumières reste constant. */
+const UP = new THREE.Vector3(0, 1, 0)
+
+function strut(from: V3, to: V3) {
+  const a = new THREE.Vector3(...from)
+  const b = new THREE.Vector3(...to)
+  const dir = b.clone().sub(a)
+  return {
+    pos: a.clone().add(b).multiplyScalar(0.5),
+    quat: new THREE.Quaternion().setFromUnitVectors(UP, dir.clone().normalize()),
+    len: dir.length(),
+  }
+}
+
+function roundedRect(w: number, d: number, r: number) {
+  const s = new THREE.Shape(), hw = w / 2, hd = d / 2
+  s.moveTo(-hw + r, -hd)
+  s.lineTo(hw - r, -hd); s.quadraticCurveTo(hw, -hd, hw, -hd + r)
+  s.lineTo(hw, hd - r); s.quadraticCurveTo(hw, hd, hw - r, hd)
+  s.lineTo(-hw + r, hd); s.quadraticCurveTo(-hw, hd, -hw, hd - r)
+  s.lineTo(-hw, -hd + r); s.quadraticCurveTo(-hw, -hd, -hw + r, -hd)
+  return s
+}
+
+function walnutTex() {
+  const cv = document.createElement("canvas")
+  cv.width = 256; cv.height = 128
+  const c = cv.getContext("2d")!
+  c.fillStyle = "#432c1d"; c.fillRect(0, 0, 256, 128)
+  for (let i = 0; i < 64; i++) {
+    const y = (i / 64) * 128
+    c.strokeStyle = i % 3 === 0 ? "rgba(24,14,8,0.42)" : i % 3 === 1 ? "rgba(96,64,42,0.22)" : "rgba(32,19,11,0.28)"
+    c.lineWidth = 1 + (i % 4) * 0.7
+    c.beginPath()
+    for (let x = 0; x <= 256; x += 16) {
+      const dy = Math.sin(x * 0.025 + i * 0.7) * 2.4 + Math.cos(x * 0.06 - i * 1.1) * 1.1
+      if (x === 0) c.moveTo(x, y + dy); else c.lineTo(x, y + dy)
+    }
+    c.stroke()
+  }
+  const t = new THREE.CanvasTexture(cv)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.repeat.set(0.55, 1.15)
+  t.colorSpace = THREE.SRGBColorSpace
+  t.anisotropy = 4
+  return t
+}
+
+function Desk({ onPeek }: { onPeek: (id: string | null) => void }) {
+  const { geos, mats, tex } = useMemo(() => {
+    const tex = walnutTex()
+    const top = new THREE.ExtrudeGeometry(roundedRect(2.488, 0.938, 0.014), {
+      depth: 0.03, bevelEnabled: true, bevelSize: 0.006, bevelThickness: 0.006, bevelSegments: 2, curveSegments: 6,
+    })
+    top.center(); top.rotateX(Math.PI / 2)
+    const matPad = new THREE.ExtrudeGeometry(roundedRect(0.818, 0.478, 0.014), {
+      depth: 0.0008, bevelEnabled: true, bevelSize: 0.0005, bevelThickness: 0.0005, bevelSegments: 1, curveSegments: 6,
+    })
+    matPad.center(); matPad.rotateX(Math.PI / 2)
+    const geos = { top, matPad, box: new THREE.BoxGeometry(1, 1, 1), cyl: new THREE.CylinderGeometry(1, 1, 1, 20) }
+    const mats = {
+      wood: new THREE.MeshStandardMaterial({ map: tex, roughness: 0.48, metalness: 0.04 }),
+      woodDark: new THREE.MeshStandardMaterial({ map: tex, color: "#9c8778", roughness: 0.56, metalness: 0.03 }),
+      steel: new THREE.MeshStandardMaterial({ color: "#1c1f24", roughness: 0.36, metalness: 0.68 }),
+      brass: new THREE.MeshStandardMaterial({ color: "#b89a5c", roughness: 0.32, metalness: 0.78 }),
+      rubber: new THREE.MeshStandardMaterial({ color: "#121316", roughness: 0.88, metalness: 0.05 }),
+      voidM: new THREE.MeshStandardMaterial({ color: "#0b0c0f", roughness: 0.9, metalness: 0.1 }),
+      mat: new THREE.MeshStandardMaterial({ color: "#171a20", roughness: 0.84, metalness: 0.04 }),
+    }
+    return { geos, mats, tex }
+  }, [])
+
+  useEffect(() => () => {
+    Object.values(geos).forEach((g) => g.dispose())
+    Object.values(mats).forEach((m) => m.dispose())
+    tex.dispose()
+  }, [geos, mats, tex])
+
+  const B = (p: V3, s: V3, m: THREE.Material, cast = true) => (
+    <mesh geometry={geos.box} material={m} position={p} scale={s} castShadow={cast} receiveShadow />
+  )
+  const C = (p: V3, r: number, h: number, m: THREE.Material, rot?: V3) => (
+    <mesh geometry={geos.cyl} material={m} position={p} scale={[r, h, r]} rotation={rot} castShadow receiveShadow />
+  )
+  const drawers: [number, number][] = [[0.638, 0.148], [0.478, 0.156], [0.232, 0.32]]
+
   return (
     <group>
-      <Box size={[2.5, 0.06, 0.95]} color="#3b2b20" rough={0.55} position={[0.6, 0.76, -2.45]} />
-      {([[-0.6, -2.05], [1.8, -2.05], [-0.6, -2.85], [1.8, -2.85]] as const).map(([x, z]) => (
-        <Box key={`${x}${z}`} size={[0.05, 0.73, 0.05]} color="#222" metal={0.7} rough={0.3} position={[x, 0.365, z]} />
-      ))}
+      <group position={[0.6, 0, -2.45]}>
+        {/* Solid beveled walnut top (surface y = 0.790 exact) + steel apron */}
+        <mesh geometry={geos.top} material={mats.wood} position={[0, 0.769, 0]} castShadow receiveShadow />
+        {([-0.415, 0.415] as const).map((z) => <group key={z}>{B([0, 0.734, z], [2.36, 0.028, 0.032], mats.steel)}</group>)}
+        {([-1.164, 1.164] as const).map((x) => <group key={x}>{B([x, 0.734, 0], [0.032, 0.028, 0.8], mats.steel)}</group>)}
+
+        {/* Left steel portal frame leg with leveling feet */}
+        {([-0.395, 0.395] as const).map((z) => (
+          <group key={z}>
+            {B([-1.16, 0.37, z], [0.042, 0.7, 0.042], mats.steel)}
+            {C([-1.16, 0.01, z], 0.024, 0.02, mats.rubber)}
+            {C([-1.16, 0.018, z], 0.015, 0.008, mats.brass)}
+          </group>
+        ))}
+        {B([-1.16, 0.702, 0], [0.042, 0.036, 0.832], mats.steel)}
+        {B([-1.16, 0.034, 0], [0.042, 0.028, 0.832], mats.steel)}
+
+        {/* Back modesty panel + mounting brackets */}
+        {B([-0.23, 0.465, -0.395], [1.82, 0.48, 0.022], mats.woodDark)}
+        {([-1.132, 0.672] as const).map((x) => <group key={x}>{B([x, 0.465, -0.395], [0.014, 0.44, 0.026], mats.steel, false)}</group>)}
+
+        {/* Right 3-drawer lockable pedestal with brass pulls & feet */}
+        {/* caisson : plein en bas, creux à hauteur du tiroir du haut (on voit dedans quand il sort) */}
+        {B([0.935, 0.3025, -0.02], [0.51, 0.505, 0.79], mats.woodDark)}
+        {B([0.935, 0.73, -0.02], [0.51, 0.02, 0.79], mats.woodDark)}
+        {([0.69, 1.18] as const).map((x) => <group key={x}>{B([x, 0.6375, -0.02], [0.02, 0.165, 0.79], mats.woodDark)}</group>)}
+        {B([0.935, 0.6375, -0.405], [0.47, 0.165, 0.02], mats.voidM, false)}
+        {B([0.935, 0.557, -0.02], [0.47, 0.004, 0.79], mats.voidM, false)}
+        {B([0.935, 0.719, -0.02], [0.47, 0.002, 0.79], mats.voidM, false)}
+        {B([0.935, 0.3125, 0.378], [0.476, 0.489, 0.012], mats.voidM, false)}
+        {/* tiroir du haut : à cadenas, il s'ouvre (enquête 26-MB) */}
+        <DeskDrawer onPeek={onPeek} wood={mats.wood} brass={mats.brass} inner={mats.woodDark} />
+        {drawers.map(([y, h], i) => i === 0 ? null : (
+          <group key={i}>
+            {B([0.935, y, 0.392], [0.472, h, 0.018], mats.wood)}
+            {B([0.935, y + (i === 2 ? 0.06 : 0), 0.415], [0.155, 0.01, 0.01], mats.brass)}
+            {([-0.062, 0.062] as const).map((dx) => (
+              <group key={dx}>{B([0.935 + dx, y + (i === 2 ? 0.06 : 0), 0.407], [0.01, 0.01, 0.016], mats.brass, false)}</group>
+            ))}
+          </group>
+        ))}
+        {([0.725, 1.145] as const).flatMap((x) => ([-0.36, 0.34] as const).map((z) => (
+          <group key={`${x}${z}`}>
+            {B([x, 0.028, z], [0.028, 0.044, 0.028], mats.steel)}
+            {C([x, 0.004, z], 0.018, 0.008, mats.rubber)}
+          </group>
+        )))}
+
+        {/* Desk mat under laptop area + cable grommet behind laptop */}
+        <mesh geometry={geos.matPad} material={mats.mat} position={[-0.44, 0.7909, 0.11]} receiveShadow />
+        <group position={[-0.22, 0.79, -0.32]}>
+          {C([0, 0.0015, 0], 0.036, 0.003, mats.steel)}
+          {C([0, 0.0017, 0], 0.027, 0.0034, mats.voidM)}
+          {C([0, 0.0019, -0.006], 0.023, 0.0038, mats.rubber)}
+        </group>
+      </group>
       {/* tasse */}
       <Mug position={[-0.42, 0.79, -2.72]} />
-      <Paper seed={1} position={[-0.4, 0.792, -2.4]} />
-      <Paper seed={2} position={[0.85, 0.793, -2.6]} />
-      <Paper seed={9} position={[0.95, 0.794, -2.48]} />
     </group>
   )
 }
 
-/* Tige entre deux points */
-function Rod({ from, to, r = 0.012, color = "#1b1b1b" }: { from: V3; to: V3; r?: number; color?: string }) {
-  const { pos, quat, len } = useMemo(() => {
-    const a = new THREE.Vector3(...from)
-    const b = new THREE.Vector3(...to)
-    const dir = b.clone().sub(a)
-    return {
-      pos: a.clone().add(b).multiplyScalar(0.5),
-      quat: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize()),
-      len: dir.length(),
-    }
-  }, [from, to])
-  return (
-    <mesh position={pos} quaternion={quat} castShadow>
-      <cylinderGeometry args={[r, r, len, 12]} />
-      <meshStandardMaterial color={color} metalness={0.6} roughness={0.35} />
-    </mesh>
-  )
-}
-
 function Lamp({ reduced }: { reduced: boolean }) {
-  const light = useRef<THREE.PointLight>(null)
-  const bulb = useRef<THREE.MeshStandardMaterial>(null)
-  // base → coude → tête ; l'abat-jour vise le plateau, vers l'avant du bureau
-  const elbow: V3 = [0.02, 0.42, -0.04]
-  const head: V3 = [-0.2, 0.5, 0.2]
-  const shadeQuat = useMemo(
-    () =>
-      new THREE.Quaternion().setFromUnitVectors(
-        new THREE.Vector3(0, -1, 0),
-        new THREE.Vector3(-0.25, -1, 0.35).normalize()
-      ),
-    []
-  )
+  const spot = useRef<THREE.SpotLight>(null)
+  const fill = useRef<THREE.PointLight>(null)
+  const spotTarget = useMemo(() => new THREE.Object3D(), [])
+
+  const { geos, mats, coneMat, rods, springs, vents } = useMemo(() => {
+    const lathe = (pts: [number, number][]) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 28)
+    const base = lathe([[0.091, 0.005], [0.09, 0.016], [0.076, 0.028], [0.042, 0.034], [0.018, 0.036], [0.002, 0.036]])
+    const shadeOut = lathe([
+      [0.112, -0.172], [0.119, -0.176], [0.122, -0.169], [0.115, -0.162],
+      [0.048, -0.036], [0.041, -0.022], [0.039, 0.018], [0.03, 0.03], [0.002, 0.032],
+    ])
+    const shadeIn = lathe([[0.038, -0.022], [0.045, -0.036], [0.112, -0.168]])
+    const sPts = Array.from({ length: 73 }, (_, i) => {
+      const u = i / 72, a = u * Math.PI * 20, r = u < 0.08 || u > 0.92 ? 0.001 : 0.0062
+      return new THREE.Vector3(Math.cos(a) * r, (u - 0.5) * 0.19, Math.sin(a) * r)
+    })
+    const geos = {
+      base, shadeOut, shadeIn,
+      spring: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sPts), 72, 0.0014, 5, false),
+      cyl: new THREE.CylinderGeometry(1, 1, 1, 14),
+      box: new THREE.BoxGeometry(1, 1, 1),
+      bulb: new THREE.SphereGeometry(0.028, 16, 12),
+      cone: new THREE.CylinderGeometry(0.106, 0.44, 0.56, 28, 1, true),
+    }
+    const mats = {
+      arm: new THREE.MeshStandardMaterial({ color: "#1c1e22", metalness: 0.68, roughness: 0.34 }),
+      chrome: new THREE.MeshStandardMaterial({ color: "#b6bcc4", metalness: 0.88, roughness: 0.22 }),
+      brass: new THREE.MeshStandardMaterial({ color: "#c2a15a", metalness: 0.8, roughness: 0.28 }),
+      rubber: new THREE.MeshStandardMaterial({ color: "#111215", metalness: 0.05, roughness: 0.9 }),
+      swRed: new THREE.MeshStandardMaterial({ color: "#9e2a24", metalness: 0.15, roughness: 0.45 }),
+      shade: new THREE.MeshStandardMaterial({ color: "#1d3b2a", metalness: 0.46, roughness: 0.34 }),
+      inner: new THREE.MeshStandardMaterial({ color: "#ede2c8", emissive: "#ffad4d", emissiveIntensity: 0.55, roughness: 0.35, metalness: 0.1 }),
+      vent: new THREE.MeshStandardMaterial({ color: "#160d06", emissive: "#ff9b3d", emissiveIntensity: 1.6, toneMapped: false }),
+      bulb: new THREE.MeshStandardMaterial({ color: "#ffe4b5", emissive: "#ffb04a", emissiveIntensity: 4.5, toneMapped: false }),
+    }
+    const coneMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      uniforms: { uPower: { value: 1 }, uColor: { value: new THREE.Color("#ffbe6b") } },
+      vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main() { vUv = uv; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform float uPower; uniform vec3 uColor; varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main() { float v = smoothstep(0.0, 0.85, vUv.y) * smoothstep(1.0, 0.9, vUv.y); float f = pow(abs(dot(normalize(vN), normalize(vV))), 1.75); gl_FragColor = vec4(uColor * (v * f * 0.085 * uPower), 1.0); }`,
+    })
+    const rods = [
+      { ...strut([0, 0.068, -0.015], [-0.12, 0.435, -0.015]), r: 0.0052 },
+      { ...strut([0, 0.068, 0.015], [-0.12, 0.435, 0.015]), r: 0.0052 },
+      { ...strut([0.024, 0.078, 0], [-0.096, 0.445, 0]), r: 0.0044 },
+      { ...strut([-0.12, 0.435, -0.013], [0.25, 0.615, -0.013]), r: 0.005 },
+      { ...strut([-0.12, 0.435, 0.013], [0.25, 0.615, 0.013]), r: 0.005 },
+      { ...strut([-0.11, 0.456, 0], [0.24, 0.634, 0]), r: 0.0042 },
+    ]
+    const springs = [
+      strut([0.026, 0.095, -0.021], [-0.042, 0.275, -0.021]),
+      strut([0.026, 0.095, 0.021], [-0.042, 0.275, 0.021]),
+      strut([-0.105, 0.468, -0.019], [0.07, 0.545, -0.019]),
+      strut([-0.105, 0.468, 0.019], [0.07, 0.545, 0.019]),
+    ]
+    const vents = Array.from({ length: 8 }, (_, i) => (i / 8) * Math.PI * 2)
+    return { geos, mats, coneMat, rods, springs, vents }
+  }, [])
+
+  useEffect(() => {
+    if (spot.current) spot.current.target = spotTarget
+    return () => {
+      Object.values(geos).forEach((g) => g.dispose())
+      Object.values(mats).forEach((m) => m.dispose())
+      coneMat.dispose()
+    }
+  }, [geos, mats, coneMat, spotTarget])
+
   useFrame(({ clock }) => {
     const t = clock.elapsedTime
     // grésillement occasionnel
     const flick = !reduced && t % 7 > 6.4 && Math.random() < 0.5 ? 0.15 : 1
     const power = 1 - fx.b
-    if (light.current) light.current.intensity = 3.2 * flick * power
-    if (bulb.current) bulb.current.emissiveIntensity = 4 * flick * power
+    const k = flick * power
+    if (spot.current) spot.current.intensity = 8.5 * k
+    if (fill.current) fill.current.intensity = 0.65 * k
+    // coupure : l'ampoule claque (éclair bref) avant le noir
+    const sc = sinceCut()
+    const pop = sc >= 0 && sc < 120 ? 1 - sc / 120 : 0
+    mats.bulb.emissiveIntensity = 4.5 * k + pop * 40
+    mats.inner.emissiveIntensity = 0.55 * k
+    mats.vent.emissiveIntensity = 1.6 * k
+    coneMat.uniforms.uPower.value = k
   })
+
+  const joints: V3[] = [[0, 0.068, 0], [-0.12, 0.435, 0], [0.25, 0.615, 0]]
+
   return (
     <group position={[1.75, 0.79, -2.7]}>
-      <Cyl r={0.09} h={0.03} color="#1b1b1b" metal={0.6} rough={0.3} position={[0, 0.015, 0]} />
-      <Rod from={[0, 0.03, 0]} to={elbow} />
-      <mesh position={elbow}>
-        <sphereGeometry args={[0.02, 12, 12]} />
-        <meshStandardMaterial color="#1b1b1b" metalness={0.6} roughness={0.35} />
-      </mesh>
-      <Rod from={elbow} to={head} />
-      <group position={head} quaternion={shadeQuat}>
-        {/* cône : sommet en haut, ouverture vers le bas (axe local -y) */}
-        <mesh position={[0, -0.06, 0]} castShadow>
-          <coneGeometry args={[0.1, 0.16, 28, 1, true]} />
-          <meshStandardMaterial color="#1f3b2a" metalness={0.4} roughness={0.4} side={THREE.DoubleSide} />
-        </mesh>
-        <mesh position={[0, 0.03, 0]}>
-          <sphereGeometry args={[0.025, 12, 12]} />
-          <meshStandardMaterial color="#1f3b2a" metalness={0.4} roughness={0.4} />
-        </mesh>
-        <mesh position={[0, -0.09, 0]}>
-          <sphereGeometry args={[0.03, 12, 12]} />
-          <meshStandardMaterial ref={bulb} color="#ffd59a" emissive="#ffb35a" emissiveIntensity={4} toneMapped={false} />
-        </mesh>
-        <pointLight ref={light} position={[0, -0.22, 0]} color="#ffb867" intensity={3.2} distance={5} decay={1.6} castShadow shadow-mapSize={[512, 512]} shadow-bias={-0.002} />
+      {/* Weighted base, rubber foot & brass swivel stem */}
+      <mesh geometry={geos.cyl} material={mats.rubber} position={[0, 0.0025, 0]} scale={[0.092, 0.005, 0.092]} receiveShadow />
+      <mesh geometry={geos.base} material={mats.arm} castShadow receiveShadow />
+      <mesh geometry={geos.cyl} material={mats.brass} position={[0, 0.052, 0]} scale={[0.013, 0.034, 0.013]} castShadow />
+
+      {/* Swiveled articulated arms aimed toward desk papers & laptop */}
+      <group rotation={[0, -2.805, 0]}>
+        {/* Base rocker switch */}
+        <mesh geometry={geos.box} material={mats.rubber} position={[0.056, 0.031, 0]} scale={[0.018, 0.007, 0.024]} />
+        <mesh geometry={geos.box} material={mats.swRed} position={[0.056, 0.035, 0]} rotation={[0, 0, 0.25]} scale={[0.011, 0.008, 0.015]} />
+
+        {rods.map((s, i) => (
+          <mesh key={i} geometry={geos.cyl} material={mats.arm} position={s.pos} quaternion={s.quat} scale={[s.r, s.len, s.r]} castShadow />
+        ))}
+        {springs.map((s, i) => (
+          <mesh key={i} geometry={geos.spring} material={mats.chrome} position={s.pos} quaternion={s.quat} scale={[1, s.len / 0.19, 1]} castShadow />
+        ))}
+        {joints.map((p, i) => (
+          <group key={i} position={p}>
+            <mesh geometry={geos.box} material={mats.arm} scale={[0.026, 0.026, 0.038]} castShadow />
+            <mesh geometry={geos.cyl} material={mats.chrome} rotation={[Math.PI / 2, 0, 0]} scale={[0.008, 0.048, 0.008]} castShadow />
+            <mesh geometry={geos.cyl} material={mats.brass} position={[0, 0, -0.025]} rotation={[Math.PI / 2, 0, 0]} scale={[0.013, 0.01, 0.013]} />
+            <mesh geometry={geos.box} material={mats.brass} position={[0, 0, -0.031]} scale={[0.03, 0.007, 0.005]} />
+          </group>
+        ))}
+
+        {/* Articulated conical shade with rolled rim, vents, bulb & noir lighting */}
+        <group position={[0.25, 0.615, 0]} rotation={[0, 0, 0.66]}>
+          <mesh geometry={geos.shadeOut} material={mats.shade} castShadow receiveShadow />
+          <mesh geometry={geos.shadeIn} material={mats.inner} />
+          {vents.map((a, i) => (
+            <mesh key={i} geometry={geos.box} material={mats.vent} position={[Math.sin(a) * 0.0405, 0.002, Math.cos(a) * 0.0405]} rotation={[0, a, 0]} scale={[0.004, 0.016, 0.002]} />
+          ))}
+          <mesh geometry={geos.cyl} material={mats.brass} position={[0, -0.042, 0]} scale={[0.015, 0.026, 0.015]} />
+          <mesh geometry={geos.bulb} material={mats.bulb} position={[0, -0.082, 0]} />
+          <mesh geometry={geos.cone} material={coneMat} position={[0, -0.448, 0]} raycast={() => null} />
+          <primitive object={spotTarget} position={[0, -1, 0]} />
+          <spotLight
+            ref={spot}
+            target={spotTarget}
+            position={[0, -0.072, 0]}
+            color="#ffb154"
+            intensity={8.5}
+            distance={5.6}
+            decay={1.65}
+            angle={0.66}
+            penumbra={0.6}
+            castShadow
+            shadow-mapSize={[SHADOW_MD, SHADOW_MD]}
+            shadow-camera-near={0.14}
+            shadow-camera-far={5.5}
+            shadow-bias={-0.0004}
+            shadow-normalBias={0.015}
+          />
+          <pointLight ref={fill} position={[0, -0.18, 0]} color="#ffbe6d" intensity={0.65} distance={2.2} decay={2} />
+        </group>
       </group>
     </group>
   )
 }
 
+/* Chaise de bureau renversée (modèle conçu avec Gemini) : assise rembourrée,
+   dossier résille galbé avec cadre et soutien lombaire, têtière, accoudoirs,
+   mécanisme et levier, vérin télescopique, piètement 5 branches à roulettes
+   doubles. Couchée sur le flanc : deux roulettes et un accoudoir touchent le sol. */
 function Chair() {
+  const geo = useMemo(() => {
+    const rr = (w: number, d: number, r: number, taper = 0) => {
+      const s = new THREE.Shape(), fw = w / 2, bw = fw - taper, hd = d / 2
+      s.moveTo(-bw + r, -hd)
+      s.lineTo(bw - r, -hd); s.quadraticCurveTo(bw, -hd, bw, -hd + r)
+      s.lineTo(fw, hd - r); s.quadraticCurveTo(fw, hd, fw - r, hd)
+      s.lineTo(-fw + r, hd); s.quadraticCurveTo(-fw, hd, -fw, hd - r)
+      s.lineTo(-bw, -hd + r); s.quadraticCurveTo(-bw, -hd, -bw + r, -hd)
+      return s
+    }
+    const extrude = (s: THREE.Shape, depth: number, b: number, bs = 3, cs = 8, flat = true) => {
+      const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelSegments: bs, curveSegments: cs })
+      g.center()
+      if (flat) g.rotateX(Math.PI / 2)
+      return g
+    }
+    const tube = (pts: V3[], r: number, seg: number, sx = 1, sz = 1) => {
+      const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), seg, r, 8, false)
+      if (sx !== 1 || sz !== 1) g.scale(sx, 1, sz)
+      return g
+    }
+
+    const seat = extrude(rr(0.45, 0.43, 0.065, 0.02), 0.034, 0.017, 4, 8)
+    const sPos = seat.attributes.position
+    for (let i = 0; i < sPos.count; i++) {
+      const x = sPos.getX(i), y = sPos.getY(i), z = sPos.getZ(i)
+      const wf = Math.max(0, (z - 0.12) / 0.112)
+      sPos.setY(i, y - wf * wf * 0.012 + (y > 0.01 ? x * x * 0.12 - 0.004 : 0))
+    }
+    seat.computeVertexNormals()
+    const seatPan = extrude(rr(0.42, 0.4, 0.055, 0.02), 0.012, 0.006, 2, 6)
+
+    const backPt = (nx: number, u: number) => {
+      const y = 0.08 + u * 0.54
+      const hw = 0.212 + 0.022 * Math.cos((u - 0.82) * 3.8)
+      const zS = -0.245 - u * 0.075 + Math.sin(u * Math.PI) * 0.055 * (1 - 0.65 * u)
+      return new THREE.Vector3(nx * hw, y, zS + 0.038 * nx * nx)
+    }
+    const clampRR = (px: number, py: number, cr: number): [number, number] => {
+      const rx = Math.max(0, Math.abs(px) - (1 - cr)), ry = Math.max(0, Math.abs(py) - (1 - cr))
+      const d = Math.hypot(rx, ry)
+      return d <= cr ? [px, py] : [Math.sign(px) * (1 - cr + (rx / d) * cr), Math.sign(py) * (1 - cr + (ry / d) * cr)]
+    }
+
+    const backMesh = new THREE.PlaneGeometry(2, 2, 14, 18)
+    const bPos = backMesh.attributes.position
+    for (let i = 0; i < bPos.count; i++) {
+      const [px, py] = clampRR(bPos.getX(i), bPos.getY(i), 0.28)
+      const p = backPt(px, (py + 1) * 0.5)
+      bPos.setXYZ(i, p.x, p.y, p.z)
+    }
+    backMesh.computeVertexNormals()
+
+    const framePts = Array.from({ length: 48 }, (_, i) => {
+      const a = (i / 48) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), m = Math.max(Math.abs(c), Math.abs(s))
+      const [px, py] = clampRR(c / m, s / m, 0.28)
+      return backPt(px, (py + 1) * 0.5)
+    })
+    const backFrame = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(framePts, true), 64, 0.015, 10, true)
+    const lumbarPts = Array.from({ length: 13 }, (_, i) => backPt(-0.96 + (i / 12) * 1.92, 0.28).add(new THREE.Vector3(0, 0, -0.018)))
+    const lumbar = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(lumbarPts), 24, 0.013, 8, false)
+
+    // colonne : suit la courbe du dossier, toujours 3,5 cm derrière la résille
+    const behind = (u: number): V3 => {
+      const b = backPt(0, u)
+      return [0, b.y, b.z - 0.035]
+    }
+    const spine = tube([[0, -0.074, -0.06], [0, -0.074, -0.22], [0, 0.0, -0.29], behind(0.15), behind(0.4), behind(0.65), behind(0.9), behind(1)], 0.016, 40, 1.65, 1)
+    const top = behind(1)
+    const neck = tube([top, [0, top[1] + 0.06, top[2]], [0, 0.725, -0.31]], 0.011, 14, 1.8, 1)
+    const armPost = tube([[0.07, -0.072, 0], [0.225, -0.072, 0], [0.275, -0.025, 0], [0.275, 0.135, 0]], 0.012, 22, 1, 1.35)
+    const armPad = extrude(rr(0.064, 0.224, 0.026), 0.012, 0.007, 3, 6)
+
+    const headPad = extrude(rr(0.22, 0.088, 0.036), 0.024, 0.01, 3, 8, false)
+    const hPos = headPad.attributes.position
+    for (let i = 0; i < hPos.count; i++) hPos.setZ(i, hPos.getZ(i) + 1.1 * hPos.getX(i) ** 2)
+    headPad.computeVertexNormals()
+
+    const legShape = new THREE.Shape()
+    legShape.moveTo(0.028, -0.392)
+    legShape.lineTo(0.15, -0.398); legShape.lineTo(0.295, -0.408)
+    legShape.lineTo(0.295, -0.386); legShape.lineTo(0.15, -0.365); legShape.lineTo(0.028, -0.352)
+    legShape.closePath()
+    const leg = new THREE.ExtrudeGeometry(legShape, { depth: 0.024, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 2 })
+    leg.translate(0, 0, -0.012)
+    const lPos = leg.attributes.position
+    for (let i = 0; i < lPos.count; i++) {
+      const t = Math.max(0, Math.min(1, (lPos.getX(i) - 0.028) / 0.267))
+      lPos.setZ(i, lPos.getZ(i) * (1.25 - 0.55 * t))
+    }
+    leg.computeVertexNormals()
+
+    return { seat, seatPan, backMesh, backFrame, lumbar, spine, neck, armPost, armPad, headPad, leg }
+  }, [])
+
+  useEffect(() => () => Object.values(geo).forEach((g) => g.dispose()), [geo])
+
   return (
-    <group position={[0.45, 0.27, -1.15]} rotation={[0, 0.7, 1.42]}>
-      <Box size={[0.5, 0.08, 0.5]} color="#1c1d22" rough={0.8} position={[0, 0, 0]} />
-      <Box size={[0.5, 0.6, 0.07]} color="#1c1d22" rough={0.8} position={[0, 0.36, -0.24]} rotation={[-0.15, 0, 0]} />
-      <Cyl r={0.025} h={0.4} color="#555" metal={0.8} rough={0.3} position={[0, -0.24, 0]} />
-      {[0, 1, 2, 3, 4].map((i) => (
-        <Box
-          key={i}
-          size={[0.3, 0.03, 0.04]}
-          color="#333"
-          metal={0.6}
-          position={[Math.cos((i / 5) * Math.PI * 2) * 0.15, -0.44, Math.sin((i / 5) * Math.PI * 2) * 0.15]}
-          rotation={[0, -(i / 5) * Math.PI * 2, 0]}
-        />
+    <group position={[0.45, 0.303, -1.15]} rotation={[0, 0.7, 1.509]}>
+      {/* Padded seat cushion & under-seat plastic pan */}
+      <mesh geometry={geo.seat} castShadow receiveShadow><meshStandardMaterial color="#1c1d22" roughness={0.88} metalness={0.02} /></mesh>
+      <mesh geometry={geo.seatPan} position={[0, -0.032, 0]} castShadow receiveShadow><meshStandardMaterial color="#121316" roughness={0.5} metalness={0.12} /></mesh>
+
+      {/* Contoured mesh backrest, perimeter frame, lumbar bar & aluminum spine */}
+      <mesh geometry={geo.backMesh} castShadow receiveShadow><meshStandardMaterial color="#23252b" roughness={0.78} metalness={0.08} side={THREE.DoubleSide} /></mesh>
+      <mesh geometry={geo.backFrame} castShadow receiveShadow><meshStandardMaterial color="#121316" roughness={0.45} metalness={0.18} /></mesh>
+      <mesh geometry={geo.lumbar} castShadow receiveShadow><meshStandardMaterial color="#121316" roughness={0.48} metalness={0.15} /></mesh>
+      <Box size={[0.15, 0.07, 0.016]} color="#121316" rough={0.55} position={[0, 0.231, -0.252]} />
+      <mesh geometry={geo.spine} castShadow receiveShadow><meshStandardMaterial color="#8a9099" roughness={0.28} metalness={0.78} /></mesh>
+
+      {/* Contoured headrest */}
+      <mesh geometry={geo.neck} castShadow receiveShadow><meshStandardMaterial color="#121316" roughness={0.45} metalness={0.2} /></mesh>
+      <group position={[0, 0.728, -0.276]} rotation={[0.2, 0, 0]}>
+        <mesh geometry={geo.headPad} castShadow receiveShadow><meshStandardMaterial color="#1c1d22" roughness={0.88} metalness={0.02} /></mesh>
+        <mesh geometry={geo.headPad} position={[0, 0, -0.01]} scale={[0.96, 0.94, 0.6]} castShadow receiveShadow><meshStandardMaterial color="#121316" roughness={0.48} metalness={0.15} /></mesh>
+      </group>
+
+      {/* Armrests with curved mounts, vertical telescoping posts & pads */}
+      {([-1, 1] as const).map((s) => (
+        <group key={s}>
+          <mesh geometry={geo.armPost} position={[0, 0, -0.01]} rotation={[0, s < 0 ? Math.PI : 0, 0]} castShadow receiveShadow>
+            <meshStandardMaterial color="#121316" roughness={0.45} metalness={0.2} />
+          </mesh>
+          <Box size={[0.018, 0.08, 0.024]} color="#8a9099" metal={0.82} rough={0.24} position={[s * 0.275, 0.168, -0.01]} />
+          <mesh geometry={geo.armPad} position={[s * 0.278, 0.218, 0.025]} castShadow receiveShadow>
+            <meshStandardMaterial color="#121316" roughness={0.62} metalness={0.08} />
+          </mesh>
+        </group>
       ))}
+
+      {/* Seat mechanism box, tension knob & tilt lever */}
+      <Box size={[0.17, 0.062, 0.22]} color="#121316" rough={0.45} metal={0.25} position={[0, -0.072, -0.01]} />
+      <Cyl r={[0.02, 0.024]} h={0.045} color="#121316" rough={0.5} position={[0, -0.114, 0.055]} rotation={[0.35, 0, 0]} seg={16} />
+      <Cyl r={0.005} h={0.135} color="#8a9099" metal={0.85} rough={0.22} position={[0.145, -0.074, 0.02]} rotation={[0, 0, Math.PI / 2]} seg={10} />
+      <Box size={[0.045, 0.01, 0.026]} color="#121316" rough={0.5} position={[0.218, -0.074, 0.02]} />
+
+      {/* Gas-lift cylinder & 3-stage telescoping dust cover */}
+      <Cyl r={[0.036, 0.033]} h={0.072} color="#121316" rough={0.42} metal={0.15} position={[0, -0.135, 0]} seg={20} />
+      <Cyl r={[0.031, 0.028]} h={0.076} color="#121316" rough={0.42} metal={0.15} position={[0, -0.198, 0]} seg={20} />
+      <Cyl r={[0.026, 0.024]} h={0.072} color="#121316" rough={0.42} metal={0.15} position={[0, -0.258, 0]} seg={20} />
+      <Cyl r={0.016} h={0.12} color="#8a9099" metal={0.88} rough={0.18} position={[0, -0.325, 0]} seg={18} />
+
+      {/* 5-star tapered aluminum base & twin-wheel casters */}
+      <Cyl r={[0.042, 0.046]} h={0.054} color="#8a9099" metal={0.78} rough={0.28} position={[0, -0.372, 0]} seg={20} />
+      {[0, 1, 2, 3, 4].map((i) => {
+        const a = (i * Math.PI * 2) / 5
+        const tip: V3 = [Math.cos(a) * 0.292, -0.408, Math.sin(a) * 0.292]
+        return (
+          <group key={i}>
+            <mesh geometry={geo.leg} rotation={[0, -a, 0]} castShadow receiveShadow><meshStandardMaterial color="#8a9099" roughness={0.28} metalness={0.78} /></mesh>
+            <group position={tip} rotation={[0, -a, 0]}>
+              <Cyl r={0.016} h={0.024} color="#8a9099" metal={0.78} rough={0.28} position={[0, 0.008, 0]} seg={14} />
+              <Cyl r={0.006} h={0.02} color="#8a9099" metal={0.85} rough={0.22} position={[0, -0.007, 0]} seg={10} />
+              <Box size={[0.036, 0.018, 0.04]} color="#121316" rough={0.5} position={[0.008, -0.015, 0]} />
+              <Box size={[0.02, 0.022, 0.012]} color="#121316" rough={0.5} position={[0.012, -0.027, 0]} />
+              <Cyl r={0.004} h={0.044} color="#8a9099" metal={0.85} rough={0.22} position={[0.012, -0.03, 0]} rotation={[Math.PI / 2, 0, 0]} seg={8} />
+              {([-1, 1] as const).map((w) => (
+                <Cyl key={w} r={0.024} h={0.011} color="#121316" rough={0.65} position={[0.012, -0.03, w * 0.014]} rotation={[Math.PI / 2, 0, 0]} seg={16} />
+              ))}
+            </group>
+          </group>
+        )
+      })}
     </group>
   )
 }
 
 function Clock() {
-  const tex = useMemo(() => {
-    const canvas = document.createElement("canvas")
-    canvas.width = canvas.height = 256
-    const c = canvas.getContext("2d")!
-    c.fillStyle = "#efece4"
-    c.beginPath()
-    c.arc(128, 128, 124, 0, Math.PI * 2)
-    c.fill()
-    c.strokeStyle = "#111"
-    c.lineWidth = 8
-    c.stroke()
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2
-      c.fillStyle = "#111"
-      c.fillRect(128 + Math.cos(a) * 100 - 4, 128 + Math.sin(a) * 100 - 4, 8, 8)
-    }
-    // 03:14, l'heure de l'incident
-    const hand = (a: number, len: number, w: number) => {
-      c.lineWidth = w
-      c.beginPath()
-      c.moveTo(128, 128)
-      c.lineTo(128 + Math.sin(a) * len, 128 - Math.cos(a) * len)
-      c.stroke()
-    }
-    // les aiguilles sont des objets 3D (elles tournent au clic)
-    void hand
-    const t = new THREE.CanvasTexture(canvas)
-    t.colorSpace = THREE.SRGBColorSpace
-    return t
-  }, [])
   // 03:14, l'heure de l'incident ; au clic les aiguilles s'emballent puis y reviennent
   const hourBase = ((3 + 14 / 60) / 12) * Math.PI * 2
   const minBase = (14 / 60) * Math.PI * 2
@@ -1282,21 +2489,12 @@ function Clock() {
         findEgg("clock")
       })}
     >
-      <mesh>
-        <circleGeometry args={[0.22, 32]} />
-        <meshStandardMaterial map={tex} roughness={0.5} />
-      </mesh>
-      <group ref={hourH} position={[0, 0, 0.006]}>
-        <mesh position={[0, 0.026, 0]}>
-          <planeGeometry args={[0.018, 0.07]} />
-          <meshStandardMaterial color="#111" />
-        </mesh>
+      <ClockBody />
+      <group ref={hourH} position={[0, 0, 0.018]}>
+        <HourHand />
       </group>
-      <group ref={minH} position={[0, 0, 0.008]}>
-        <mesh position={[0, 0.042, 0]}>
-          <planeGeometry args={[0.011, 0.1]} />
-          <meshStandardMaterial color="#111" />
-        </mesh>
+      <group ref={minH} position={[0, 0, 0.022]}>
+        <MinuteHand />
       </group>
     </group>
   )
@@ -1314,6 +2512,89 @@ const flash3 = (u: number) => {
   return Math.min(1, v)
 }
 
+/* Pluie sur la vitre (shader) : un semis de gouttes immobiles et des gouttes
+   qui glissent par à-coups en laissant une traînée. Elles prennent la lumière
+   bleue de la rampe quand la vitre s'allume. Mélange additif, sans profondeur. */
+const RAIN_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uFlashL;
+  uniform float uFlashR;
+  varying vec2 vUv;
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  // gouttes immobiles : une par cellule, position et taille aléatoires
+  float staticDrops(vec2 uv, float scale) {
+    vec2 g = uv * scale;
+    vec2 id = floor(g);
+    vec2 f = fract(g) - 0.5;
+    float h = hash(id);
+    if (h < 0.55) return 0.0;
+    vec2 o = vec2(hash(id + 3.1), hash(id + 7.7)) - 0.5;
+    float r = 0.06 + 0.12 * hash(id + 1.3);
+    float d = length((f - o * 0.6) * vec2(1.0, 0.8));
+    return smoothstep(r, r * 0.4, d);
+  }
+  // gouttes qui coulent : une colonne par cellule, descente saccadée + traînée
+  float runningDrops(vec2 uv, float cols, float t) {
+    float col = floor(uv.x * cols);
+    float h = hash(vec2(col, 4.2));
+    if (h < 0.35) return 0.0;
+    float speed = 0.05 + 0.1 * hash(vec2(col, 9.1));
+    float phase = hash(vec2(col, 1.7)) * 10.0;
+    float tt = t * speed + phase;
+    // à-coups : la goutte accroche puis glisse
+    float y = 1.0 - fract(tt + 0.08 * sin(tt * 18.0));
+    float x = (col + 0.5 + 0.25 * sin(uv.y * 14.0 + h * 6.0) * 0.4) / cols;
+    float dx = (uv.x - x) * cols;
+    float dy = uv.y - y;
+    float head = smoothstep(0.09, 0.02, length(vec2(dx * 0.35, dy * 9.0)));
+    float trail = smoothstep(0.08, 0.0, abs(dx) * 0.6) * smoothstep(0.0, 0.02, dy) * smoothstep(0.35, 0.0, dy) * 0.35;
+    return max(head, trail);
+  }
+  void main() {
+    float d = staticDrops(vUv, 34.0) * 0.6 + staticDrops(vUv + 0.37, 61.0) * 0.4;
+    d = max(d, runningDrops(vUv, 22.0, uTime));
+    d = max(d, runningDrops(vUv + vec2(0.013, 0.0), 13.0, uTime * 0.8) * 0.8);
+    float flash = mix(uFlashL, uFlashR, step(0.5, vUv.x));
+    // bleu nuit, discret : elles ne font que capter la lumière de la rampe
+    vec3 col = vec3(0.16, 0.3, 0.75) * d * (0.08 + 0.55 * flash);
+    gl_FragColor = vec4(col, 1.0);
+  }
+`
+function RainOnGlass({
+  glassL,
+  glassR,
+  reduced,
+}: {
+  glassL: React.RefObject<THREE.MeshStandardMaterial | null>
+  glassR: React.RefObject<THREE.MeshStandardMaterial | null>
+  reduced: boolean
+}) {
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: { uTime: { value: 0 }, uFlashL: { value: 0 }, uFlashR: { value: 0 } },
+        vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+        fragmentShader: RAIN_FRAG,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      }),
+    []
+  )
+  useEffect(() => () => mat.dispose(), [mat])
+  useFrame(({ clock }) => {
+    if (!reduced) mat.uniforms.uTime.value = clock.elapsedTime
+    mat.uniforms.uFlashL.value = Math.min(1, (glassL.current?.emissiveIntensity ?? 0) / 1.2)
+    mat.uniforms.uFlashR.value = Math.min(1, (glassR.current?.emissiveIntensity ?? 0) / 1.2)
+  })
+  return (
+    <mesh position={[0, 0, 0.004]} material={mat} raycast={() => null} renderOrder={2}>
+      <planeGeometry args={[1.38, 1.13]} />
+    </mesh>
+  )
+}
+
 function Window({ reduced }: { reduced: boolean }) {
   /* Voiture de police garée dans la rue, devant la fenêtre. Les deux
      feux de la rampe (gauche / droite) ne sont jamais allumés ensemble :
@@ -1329,7 +2610,18 @@ function Window({ reduced }: { reduced: boolean }) {
   const bounce = useRef<THREE.PointLight>(null)
   const glassL = useRef<THREE.MeshStandardMaterial>(null)
   const glassR = useRef<THREE.MeshStandardMaterial>(null)
-  const tape = useMemo(() => tapeTexture(), [])
+  // une texture par bande, décalées : les mentions ne se superposent pas au croisement
+  const tapes = useMemo(
+    () =>
+      [0, 0.37].map((off) => {
+        // répétition portée par les UV du ruban (u en multiples de la longueur du motif)
+        const t = tapeTexture()
+        t.offset.x = off
+        return t
+      }),
+    []
+  )
+  useEffect(() => () => tapes.forEach((t) => t.dispose()), [tapes])
   useEffect(() => {
     if (beam.current && tgt.current) beam.current.target = tgt.current
   }, [])
@@ -1342,65 +2634,32 @@ function Window({ reduced }: { reduced: boolean }) {
     const side = u < 0.21 ? -1 : 1
     if (beam.current) {
       // feu gauche ou droit de la rampe (dans la rue, à 2,5 m du mur)
-      beam.current.position.x = side * 0.85
+      // la voiture est dans la rue : les deux feux de la rampe sont proches vus d'ici
+      beam.current.position.x = side * 0.32
       beam.current.intensity = 90 * on
     }
     if (wash.current) wash.current.intensity = 1.4 * on
     // halo sur le mur autour de la fenêtre, décalé du côté opposé au feu
     if (halo.current) {
-      halo.current.position.x = -side * 0.55
+      halo.current.position.x = -side * 0.2
       halo.current.intensity = 7 * on
     }
     // lumière renvoyée par la tache au sol : armoire, mur du fond, côtés
     if (bounce.current) {
-      bounce.current.position.x = -side * 1.1
-      bounce.current.intensity = 10 * on
+      bounce.current.position.x = -side * 0.35
+      bounce.current.intensity = 6 * on
     }
     if (glassL.current) glassL.current.emissiveIntensity = 0.06 + 1.5 * (l + 0.5 * r)
     if (glassR.current) glassR.current.emissiveIntensity = 0.06 + 1.5 * (r + 0.5 * l)
   })
-  const W = 1.34
-  const slats = 11
   return (
     <group position={[0.02, 1.65, 0.6]} rotation={[0, Math.PI / 2, 0]} {...clickable(() => findEgg("window"))}>
-      {/* deux vantaux : chacun s'allume avec son côté de la rampe */}
-      <mesh position={[-0.35, 0, 0]}>
-        <planeGeometry args={[0.7, 1.15]} />
-        <meshStandardMaterial ref={glassL} color="#05070c" emissive="#2f5bff" emissiveIntensity={0.1} toneMapped={false} />
-      </mesh>
-      <mesh position={[0.35, 0, 0]}>
-        <planeGeometry args={[0.7, 1.15]} />
-        <meshStandardMaterial ref={glassR} color="#05070c" emissive="#3d6bff" emissiveIntensity={0.1} toneMapped={false} />
-      </mesh>
-      {/* cadre + croisillons */}
-      <Box size={[1.5, 0.06, 0.06]} color="#cfd3d8" position={[0, 0.6, 0.02]} />
-      <Box size={[1.5, 0.08, 0.14]} color="#cfd3d8" position={[0, -0.6, 0.05]} />
-      <Box size={[0.06, 1.25, 0.06]} color="#cfd3d8" position={[-0.72, 0, 0.02]} />
-      <Box size={[0.06, 1.25, 0.06]} color="#cfd3d8" position={[0.72, 0, 0.02]} />
-      <Box size={[0.04, 1.15, 0.04]} color="#cfd3d8" position={[0, 0, 0.012]} />
-      {/* store vénitien dans l'embrasure : caisson, lames, cordons */}
-      <Box size={[W + 0.02, 0.04, 0.04]} color="#b9bdc2" position={[0, 0.545, 0.03]} />
-      {[-0.45, 0.45].map((x) => (
-        <Box key={x} size={[0.004, 0.5, 0.004]} color="#e6e2d8" shadow={false} position={[x, 0.29, 0.03]} />
-      ))}
-      {Array.from({ length: slats }).map((_, i) => {
-        const y = 0.5 - i * 0.045
-        // les 4 dernières lames ont lâché à gauche : elles pendent depuis la droite
-        const fallen = i >= slats - 4
-        const a = fallen ? 0.1 + (i - (slats - 4)) * 0.09 : 0
-        return (
-          <group key={i} position={[W / 2, y, 0.03]} rotation={[0, 0, a]}>
-            <Box size={[W, 0.008, 0.03]} color="#c4c8cd" rough={0.5} position={[-W / 2, 0, 0]} rotation={[fallen ? 0.2 : 0.55, 0, 0]} />
-          </group>
-        )
-      })}
-      {/* rubalise en X */}
-      {[0.55, -0.55].map((r) => (
-        <mesh key={r} position={[0, 0, 0.1]} rotation={[0, 0, r]} castShadow>
-          <planeGeometry args={[1.9, 0.09]} />
-          <meshStandardMaterial map={tape} side={THREE.DoubleSide} roughness={0.6} />
-        </mesh>
-      ))}
+      {/* cadre, vitres (qui s'allument), appui et store en partie cassé : modèle Gemini */}
+      <WindowModel glassL={glassL} glassR={glassR} />
+      {/* pluie sur la vitre : gouttes accrochées et gouttes qui coulent */}
+      <RainOnGlass glassL={glassL} glassR={glassR} reduced={reduced} />
+      {/* rubalise en X, collée au cadre : la fenêtre est le point d'entrée (modèle Gemini) */}
+      <WindowTapeX textures={[tapes[0], tapes[1]]} />
       {/* feu de la rampe, dehors et plus haut que la fenêtre : la lumière plonge au sol */}
       <spotLight
         ref={beam}
@@ -1411,24 +2670,28 @@ function Window({ reduced }: { reduced: boolean }) {
         distance={14}
         decay={1.1}
         castShadow
-        shadow-mapSize={[1024, 1024]}
+        shadow-mapSize={[SHADOW_MD, SHADOW_MD]}
         shadow-bias={-0.0004}
         shadow-camera-near={1}
         shadow-camera-far={12}
       />
       <object3D ref={tgt} position={[0, -0.15, 0]} />
-      {/* cache invisible autour de l'ouverture : la lumière ne passe que par la fenêtre */}
+      {/* cache invisible autour de l'ouverture : la lumière ne passe que par la fenêtre.
+          Ignoré par le curseur, sinon tout le mur déclenche la radio */}
       {(
         [
           // dans le plan du cadre (sinon la lumière rasante passe entre les deux),
           // ouverture = intérieur du cadre
-          [[4.4, 1.6, 0.02], [0, 0.565 + 0.8, 0.03]],
-          [[4.4, 1.6, 0.02], [0, -0.565 - 0.8, 0.03]],
-          [[1.5, 1.2, 0.02], [-0.69 - 0.75, 0, 0.03]],
-          [[1.5, 1.2, 0.02], [0.69 + 0.75, 0, 0.03]],
+          // juste derrière la face du mur (5 mm) : presque dans le plan des croisillons,
+          // dont les ombres vont donc jusqu'au bord de la tache, et la face visible du
+          // mur reste plus près des lampes de la pièce qu'eux (aucune ombre parasite)
+          [[4.4, 1.6, 0.02], [0, 0.565 + 0.8, -0.025]],
+          [[4.4, 1.6, 0.02], [0, -0.565 - 0.8, -0.025]],
+          [[1.5, 1.2, 0.02], [-0.69 - 0.75, 0, -0.025]],
+          [[1.5, 1.2, 0.02], [0.69 + 0.75, 0, -0.025]],
         ] as [V3, V3][]
       ).map(([size, pos], k) => (
-        <mesh key={k} position={pos} castShadow>
+        <mesh key={k} position={pos} castShadow raycast={() => null}>
           <boxGeometry args={size} />
           <meshBasicMaterial colorWrite={false} depthWrite={false} />
         </mesh>
@@ -1436,52 +2699,179 @@ function Window({ reduced }: { reduced: boolean }) {
       {/* lueur diffuse dans la pièce (reflets, teinte générale) */}
       <pointLight ref={wash} position={[0, -0.2, 0.9]} color="#2f5bff" distance={5} decay={1.6} />
       <pointLight ref={halo} position={[0, 0.1, 0.45]} color="#3a66ff" distance={3} decay={1.8} />
-      <pointLight ref={bounce} position={[0, -1.25, 1.7]} color="#2f5bff" distance={4.5} decay={1.6} />
+      {/* rebond diffus : assez haut pour ne pas faire de point brillant sur le parquet */}
+      <pointLight ref={bounce} position={[0, -0.2, 1.9]} color="#2f5bff" distance={5.5} decay={1.3} />
     </group>
   )
 }
 
-function Tape({ from, to, h }: { from: [number, number]; to: [number, number]; h: number }) {
-  const tex = useMemo(() => {
-    const t = tapeTexture()
-    const len = Math.hypot(to[0] - from[0], to[1] - from[1])
-    t.repeat.set(len / 1.6, 1)
-    return t
-  }, [from, to])
-  const geo = useMemo(() => {
-    const len = Math.hypot(to[0] - from[0], to[1] - from[1])
-    return new THREE.PlaneGeometry(len, 0.08, 60, 1)
-  }, [from, to])
-  const base = useMemo(() => Float32Array.from(geo.attributes.position.array), [geo])
-  const { reduced } = useContext(Ctx)
+/* Parquet en vraies lames : chaque rangée de la texture est coupée à son
+   joint. À l'intro les lames tombent vite, une à une, avant les murs. */
+/* Parquet (modèle Gemini) : lames séparées qui tombent une à une à l'intro,
+   du fond de la pièce vers l'avant, un peu dans le désordre */
+function Floor() {
+  const { reduced, t0 } = useContext(Ctx)
+  const floor = useMemo(() => {
+    const built = buildFloorBoards()
+    const rnd = (n: number) => {
+      const v = Math.sin(n * 91.7 + 13.1) * 43758.5
+      return v - Math.floor(v)
+    }
+    const boards = built.boards
+      .map((b, k) => ({ ...b, order: b.x + b.z + rnd(k) * 0.9, tilt: (rnd(k + 40) - 0.5) * 0.4 }))
+      .sort((a, b) => a.order - b.order)
+    return { ...built, boards }
+  }, [])
+  useEffect(() => () => floor.dispose(), [floor])
+  const refs = useRef<(THREE.Mesh | null)[]>([])
   useFrame(({ clock }) => {
-    if (reduced) return
+    const n = floor.boards.length
+    floor.boards.forEach((b, k) => {
+      const m = refs.current[k]
+      if (!m) return
+      // même durée totale qu'avant, quel que soit le nombre de lames
+      const p = reduced ? 1 : clamp01((clock.elapsedTime - t0.current - 0.22 - k * (0.88 / n)) / 0.5)
+      m.visible = p > 0
+      // descente souple qui ralentit en se posant, la lame se remet à plat
+      const fall = (1 - p) ** 3
+      m.position.y = fall * 1.2
+      m.rotation.z = b.tilt * fall
+    })
+  })
+  return (
+    <group>
+      {floor.boards.map((b, k) => (
+        <mesh
+          key={k}
+          ref={(el) => {
+            refs.current[k] = el
+          }}
+          geometry={b.geometry}
+          material={floor.material}
+          position={[b.x, 0, b.z]}
+          receiveShadow
+          visible={false}
+        />
+      ))}
+    </group>
+  )
+}
+
+/* coins de la bande de police : constantes, sinon les textures sont recréées à chaque rendu */
+const TAPE_A: [number, number] = [-2.9, 3.25]
+const TAPE_B: [number, number] = [3.25, 3.25]
+const TAPE_C: [number, number] = [3.25, -2.9]
+
+const NO_RAY = () => null
+const MESH_RAY = THREE.Mesh.prototype.raycast
+
+/* Poteau de balisage : socle lesté, mât jaune à bandes noires, bande
+   de rubalise nouée en tête */
+function Stanchion({ h, ...props }: { h: number } & ThreeElements["group"]) {
+  return (
+    <group {...props}>
+      <TapePost h={h} />
+    </group>
+  )
+}
+
+/* punaise du tableau (hors du composant : sinon remontée à chaque rendu) */
+function Pin({ at, color }: { at: THREE.Vector3; color: string }) {
+  return (
+    <mesh position={at} castShadow>
+      <sphereGeometry args={[0.011, 14, 10]} />
+      <meshStandardMaterial color={color} roughness={0.35} />
+    </mesh>
+  )
+}
+
+/* Rubalise tendue entre deux poteaux. À l'intro elle se déroule depuis le
+   premier poteau (un rouleau file vers le second), puis se détend et ondule. */
+function Tape({ from, to, h, delay }: { from: [number, number]; to: [number, number]; h: number; delay: number }) {
+  const len = Math.hypot(to[0] - from[0], to[1] - from[1])
+  const tex = useMemo(() => tapeTexture(), [])
+  const geo = useMemo(() => {
+    // origine au premier poteau : on déroule en étirant x de 0 à 1
+    const g = new THREE.PlaneGeometry(len, 0.08, 60, 1)
+    g.translate(len / 2, 0, 0)
+    return g
+  }, [len])
+  const base = useMemo(() => Float32Array.from(geo.attributes.position.array), [geo])
+  useEffect(
+    () => () => {
+      tex.dispose()
+      geo.dispose()
+    },
+    [tex, geo]
+  )
+  const { reduced, t0 } = useContext(Ctx)
+  const DUR = 0.6
+  const progress = useProgress(delay, DUR)
+  const band = useRef<THREE.Mesh>(null)
+  const roll = useRef<THREE.Group>(null)
+  const done = useRef(false)
+  useFrame(({ clock }) => {
     const t = clock.elapsedTime
+    const raw = progress(t)
+    // lancé : départ sec, freinage en arrivant au poteau
+    const p = (1 - Math.pow(2, -8 * raw)) / (1 - Math.pow(2, -8))
+    if (band.current) {
+      band.current.visible = raw > 0
+      band.current.scale.x = Math.max(p, 1e-4)
+    }
+    // motif à taille constante : on dévoile la bande, on ne l'étire pas
+    tex.repeat.x = (len * p) / (0.08 * TAPE_ASPECT)
+    if (roll.current) {
+      roll.current.visible = raw > 0 && raw < 1
+      roll.current.position.x = len * p
+      roll.current.position.y = Math.abs(Math.sin(t * 38)) * 0.025 * (1 - p) // petits rebonds
+      roll.current.rotation.y = -p * len * 30
+      roll.current.rotation.z = Math.sin(t * 45) * 0.2 * (1 - p)
+      roll.current.scale.setScalar(1 - 0.5 * p)
+    }
+    if (reduced && done.current) return
+    done.current = true
+    // accrochée au poteau : elle claque, rebondit comme un ressort puis prend son mou
+    const since = t - t0.current - delay - DUR
+    const slack = reduced ? 1 : since < 0 ? 0.12 : 1 - Math.exp(-5 * since) * Math.cos(15 * since) * 0.88
+    // ondulation qui court le long de la bande pendant le déroulé, amortie ensuite
+    const flutter = reduced ? 0 : since < 0 ? 1 : Math.exp(-3.5 * since)
+    const wave = reduced ? 0 : 1
+    // police scientifique : la bande est soulevée à la main là où ils passent
+    const dir = { x: (to[0] - from[0]) / len, z: (to[1] - from[1]) / len }
+    const lifts = fx.tapeLift.map((l) => {
+      const dx = l.x - from[0]
+      const dz = l.z - from[1]
+      const along = dx * dir.x + dz * dir.z
+      const off = Math.abs(dx * dir.z - dz * dir.x)
+      // hauteur de la main au-dessus de la bande : c'est elle qui la tient
+      const rise = Math.max(0, l.y - h)
+      return { along, rise, on: l.on > 0.01 && off < 0.6 && along > 0 && along < len ? l.on : 0 }
+    })
     const pos = geo.attributes.position
-    const len = (geo.parameters as { width: number }).width
     for (let i = 0; i < pos.count; i++) {
-      const x = base[i * 3]
-      const u = x / len + 0.5
-      const sag = Math.sin(u * Math.PI) // 0 aux poteaux
-      pos.setY(i, base[i * 3 + 1] - sag * 0.08 + Math.sin(t * 2.2 + u * 9) * 0.012 * sag)
-      pos.setZ(i, Math.sin(t * 1.7 + u * 6) * 0.03 * sag)
+      const u = base[i * 3] / len
+      let lift = 0
+      for (const l of lifts) if (l.on) lift += l.rise * l.on * Math.exp(-Math.pow((base[i * 3] - l.along) / 0.4, 2))
+      const sag = Math.sin(u * Math.PI) * slack * (1 - Math.min(1, lift / 0.3))
+      const ripple = Math.sin(u * 26 - t * 32) * 0.035 * flutter * Math.sin(u * Math.PI)
+      pos.setY(i, base[i * 3 + 1] - sag * 0.08 + Math.sin(t * 2.2 + u * 9) * 0.012 * sag * wave + ripple * 0.4 + lift)
+      pos.setZ(i, Math.sin(t * 1.7 + u * 6) * 0.03 * sag * wave + ripple)
     }
     pos.needsUpdate = true
   })
-  const mid: V3 = [(from[0] + to[0]) / 2, h, (from[1] + to[1]) / 2]
   const angle = -Math.atan2(to[1] - from[1], to[0] - from[0])
   return (
-    <>
-      {[from, to].map(([x, z], i) => (
-        <group key={i} position={[x, 0, z]}>
-          <Cyl r={0.025} h={h + 0.1} color="#e8b400" position={[0, (h + 0.1) / 2, 0]} />
-          <Cyl r={[0.08, 0.1]} h={0.04} color="#222" position={[0, 0.02, 0]} />
-        </group>
-      ))}
-      <mesh geometry={geo} position={mid} rotation={[0, angle, 0]} castShadow>
+    <group position={[from[0], h, from[1]]} rotation={[0, angle, 0]}>
+      <mesh ref={band} geometry={geo} castShadow visible={false}>
         <meshStandardMaterial map={tex} side={THREE.DoubleSide} roughness={0.55} />
       </mesh>
-    </>
+      {/* rouleau qui se vide en avançant */}
+      <group ref={roll} visible={false}>
+        <Cyl r={0.04} h={0.08} color="#f2c400" rough={0.55} />
+        <Cyl r={0.016} h={0.083} color="#8a8f98" rough={0.6} />
+      </group>
+    </group>
   )
 }
 
@@ -1510,23 +2900,47 @@ function ForensicCase({ onPeek }: { onPeek: (id: string | null) => void }) {
   const lens = useRef<THREE.MeshStandardMaterial>(null)
   const uvLamp = useRef<THREE.Group>(null)
   const lampHot = useRef(false)
-  const ring = useRef<THREE.MeshStandardMaterial>(null)
   const uvHalo = useRef<THREE.PointLight>(null)
   const glow = useRef<THREE.PointLight>(null)
+  // couvercle : fermé dans la pièce, il s'ouvre quand on se penche sur la valise,
+  // un clic dessus l'ouvre ou le ferme, et il se referme quand on se relève
+  const lid = useRef<THREE.Group>(null)
+  const lidOpen = useRef(false)
+  const lidT = useRef(0)
+  const lidV = useRef(0)
+  const wasIn = useRef(false)
+  const hovered = useRef(false)
+  const { reduced } = useContext(Ctx)
+  const OPEN = -(Math.PI / 2 + 0.33)
   // la lampe UV quitte sa découpe quand on l'a prise (la torche devient UV) ;
   // en gros plan elle s'éclaire pour qu'on la repère, et plus encore au survol
   useFrame((_, dt) => {
     const inCase = fx.peek === "case"
+    if (inCase !== wasIn.current) {
+      wasIn.current = inCase
+      lidOpen.current = inCase
+    }
+    // ressort amorti : il bascule, dépasse un peu, se pose ; fermé, il claque sans rebond
+    // dans la pièce, le survol l'entrouvre (aperçu) ; en gros plan, c'est le clic qui décide
+    const goal = inCase ? (lidOpen.current ? 1 : 0) : hovered.current && fx.idle && !fx.peek ? 1 : 0
+    if (reduced) lidT.current = goal
+    else {
+      const h = Math.min(dt, 1 / 30)
+      lidV.current += ((goal - lidT.current) * 90 - lidV.current * 13) * h
+      lidT.current += lidV.current * h
+      if (lidT.current < 0) {
+        lidT.current = 0
+        lidV.current = 0
+      }
+    }
+    if (lid.current) lid.current.rotation.x = OPEN * lidT.current
     if (uvLamp.current) uvLamp.current.visible = !fx.uv
-    if (lens.current) lens.current.emissiveIntensity = THREE.MathUtils.damp(lens.current.emissiveIntensity, inCase && !fx.uv ? (lampHot.current ? 7 : 3.5) : 1.6, 8, dt)
+    if (lens.current) lens.current.emissiveIntensity = THREE.MathUtils.damp(lens.current.emissiveIntensity, inCase && !fx.uv ? (lampHot.current ? 1.8 : 1.3) : 1, 8, dt)
     if (glow.current) glow.current.intensity = THREE.MathUtils.damp(glow.current.intensity, inCase ? 0.9 : 0, 4, dt)
-    const call = inCase && !fx.uv ? (lampHot.current ? 1 : 0.55) : 0
-    if (ring.current) ring.current.emissiveIntensity = THREE.MathUtils.damp(ring.current.emissiveIntensity, 1.2 + call * 5, 8, dt)
+    const call = inCase && !fx.uv && lidT.current > 0.6 ? (lampHot.current ? 1 : 0.55) : 0
     if (uvHalo.current) uvHalo.current.intensity = THREE.MathUtils.damp(uvHalo.current.intensity, call * 0.6, 8, dt)
   })
   const inCase = () => fx.peek === "case"
-  const ALU = "#c3c8cf"
-  const TRIM = "#2a2c31"
   const H = 0.13 // hauteur du fond
   const T = 0.012 // épaisseur de coque
   const FY = 0.115 // dessus de la mousse
@@ -1534,6 +2948,8 @@ function ForensicCase({ onPeek }: { onPeek: (id: string | null) => void }) {
     <group
       position={[2.35, 0, 1.75]}
       rotation={[0, -0.6, 0]}
+      onPointerEnter={() => (hovered.current = true)}
+      onPointerLeave={() => (hovered.current = false)}
       {...clickable(
         () => {
           // vue d'ensemble : on se penche sur la mallette ; en gros plan, lampe déjà prise : on la repose
@@ -1544,11 +2960,11 @@ function ForensicCase({ onPeek }: { onPeek: (id: string | null) => void }) {
       )}
     >
       {/* contours séparés (imbriqués, celui de la mallette écraserait celui de la lampe) */}
-      <Outlined enabled={() => inCase() && !fx.uv}>
+      <Outlined enabled={() => inCase() && !fx.uv && lidOpen.current}>
       <group
         ref={uvLamp}
         onPointerOver={() => {
-          if (!inCase() || fx.uv) return
+          if (!inCase() || fx.uv || lidT.current < 0.85) return
           lampHot.current = true
           document.body.style.cursor = "pointer"
         }}
@@ -1557,33 +2973,69 @@ function ForensicCase({ onPeek }: { onPeek: (id: string | null) => void }) {
           document.body.style.cursor = ""
         }}
         onClick={(e: ThreeEvent<MouseEvent>) => {
-          if (!inCase() || fx.uv || e.delta > 6) return
+          if (!inCase() || fx.uv || e.delta > 6 || lidT.current < 0.85) return
           e.stopPropagation()
           // on prend la lampe : la torche passe en UV et on se redresse pour explorer
           fx.uv = true
           lampHot.current = false
           document.body.style.cursor = ""
           findEgg("uv")
-          window.setTimeout(() => onPeek(null), 700)
+          window.setTimeout(() => {
+            if (fx.peek === "case") onPeek(null)
+          }, 700)
         }}
       >
-      <Cyl r={0.019} h={0.2} color="#1b1c20" metal={0.5} rough={0.4} position={CP(150, FY + 0.004, 60)} rotation={[0, 0, -Math.PI / 2]} />
-      {[80, 100, 120].map((x) => (
-        <Cyl key={x} r={0.0205} h={0.004} color="#3a3d44" metal={0.6} rough={0.4} position={CP(x, FY + 0.004, 60)} rotation={[0, 0, -Math.PI / 2]} />
-      ))}
-      <Cyl r={[0.027, 0.02]} h={0.05} color="#1b1c20" metal={0.5} rough={0.4} position={CP(275, FY + 0.006, 60)} rotation={[0, 0, -Math.PI / 2]} />
-      {/* bague violette lumineuse : on repère la lampe UV d'en haut */}
-      <mesh position={CP(292, FY + 0.006, 60)} rotation={[0, 0, -Math.PI / 2]}>
-        <cylinderGeometry args={[0.0285, 0.0285, 0.008, 24]} />
-        <meshStandardMaterial ref={ring} color="#2a1a55" emissive="#8b5cff" emissiveIntensity={1.2} toneMapped={false} />
-      </mesh>
-      <pointLight ref={uvHalo} position={CP(300, FY + 0.05, 60)} color="#8b5cff" intensity={0} distance={0.5} decay={1.5} />
-      <mesh position={CP(300.6, FY + 0.006, 60)} rotation={[0, Math.PI / 2, 0]}>
-        <circleGeometry args={[0.023, 24]} />
-        <meshStandardMaterial ref={lens} color="#2a1a55" emissive="#8b5cff" emissiveIntensity={1.6} toneMapped={false} />
-      </mesh>
+      {/* lampe UV couchée dans sa découpe (axe le long de x, 1 unité = 1 mm) :
+          culot caoutchouc, tube moleté avec clip, interrupteur, cône, tête
+          à ailettes, couronne alu et verre violet avec sa LED */}
+      <group position={CP(0, FY + 0.013, 60)}>
+        {(
+          [
+            // [début, fin, rayon (ou [côté tête, côté culot]), couleur, métal, rugosité]
+            [36, 40, 0.0105, "#0e0f12", 0, 0.9], // bouton du culot
+            [40, 56, 0.0168, "#16171b", 0, 0.85], // culot caoutchouc
+            [56, 200, 0.0155, "#1d1f24", 0.55, 0.45], // tube
+            [200, 236, [0.0225, 0.0155], "#1d1f24", 0.55, 0.45], // cône
+            [236, 288, 0.0225, "#1d1f24", 0.55, 0.45], // tête
+            [288, 297, 0.0238, "#9aa0a9", 0.9, 0.25], // couronne
+          ] as [number, number, number | [number, number], string, number, number][]
+        ).map(([a, b, r, c, m, ro]) => (
+          <Cyl key={a} r={r} h={(b - a) / 1000} color={c} metal={m} rough={ro} seg={28} position={[(a + b) / 2000, 0, 0]} rotation={[0, 0, -Math.PI / 2]} />
+        ))}
+        {/* moletage de la prise */}
+        {[72, 80, 88, 96, 104, 112, 120, 128].map((x) => (
+          <Cyl key={x} r={0.0162} h={0.0025} color="#2c2f36" metal={0.6} rough={0.5} seg={28} position={[x / 1000, 0, 0]} rotation={[0, 0, -Math.PI / 2]} />
+        ))}
+        {/* ailettes de refroidissement de la tête */}
+        {[244, 252, 260, 268].map((x) => (
+          <Cyl key={x} r={0.0236} h={0.003} color="#2c2f36" metal={0.6} rough={0.5} seg={28} position={[x / 1000, 0, 0]} rotation={[0, 0, -Math.PI / 2]} />
+        ))}
+        {/* clip de poche et interrupteur latéral */}
+        <Box size={[0.07, 0.0016, 0.007]} color="#8d939c" metal={0.85} rough={0.3} position={[0.1, 0.0172, 0]} />
+        <Box size={[0.008, 0.004, 0.007]} color="#8d939c" metal={0.85} rough={0.3} position={[0.137, 0.0158, 0]} />
+        <mesh position={[0.185, 0.0152, 0]} castShadow>
+          <boxGeometry args={[0.012, 0.004, 0.009]} />
+          <meshStandardMaterial color="#0e0f12" roughness={0.9} />
+        </mesh>
+        {/* verre en retrait dans la couronne, LED au centre */}
+        <mesh position={[0.2972, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+          <circleGeometry args={[0.0205, 32]} />
+          <meshStandardMaterial ref={lens} color="#1a1238" emissive="#5b35d9" emissiveIntensity={1} roughness={0.15} metalness={0.2} toneMapped={false} />
+        </mesh>
+        <mesh position={[0.2975, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+          <ringGeometry args={[0.0205, 0.0238, 32]} />
+          <meshStandardMaterial color="#c3c8cf" metalness={0.9} roughness={0.2} />
+        </mesh>
+        <mesh position={[0.2976, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+          <circleGeometry args={[0.0045, 16]} />
+          <meshBasicMaterial color="#e6dcff" toneMapped={false} />
+        </mesh>
+      </group>
       </group>
       </Outlined>
+      {/* halo violet de la lampe : hors du groupe de la lampe (qu'on masque quand
+          on la prend) pour que le nombre de lumières visibles ne change jamais */}
+      <pointLight ref={uvHalo} position={[0.02, 0.168, -0.14]} color="#8b5cff" intensity={0} distance={0.5} decay={1.5} />
       <Outlined enabled={() => fx.idle && (!fx.peek || (fx.peek === "case" && fx.uv))}>
       {/* cadrage du gros plan : vue plongeante sur la mousse, couvercle en haut */}
       <mesh ref={anchorRef("case")} position={[0, 0.14, 0.03]} rotation={[-(Math.PI / 2 - 0.62), 0, 0]} raycast={() => null}>
@@ -1591,36 +3043,8 @@ function ForensicCase({ onPeek }: { onPeek: (id: string | null) => void }) {
         <meshBasicMaterial visible={false} />
       </mesh>
       <pointLight ref={glow} position={[0, 0.7, 0.35]} color="#fff3e0" intensity={0} distance={1.4} decay={1.5} />
-      {/* ── fond : coque creuse ── */}
-      <Box size={[0.62, T, 0.44]} color={ALU} metal={0.8} rough={0.35} position={[0, T / 2, 0]} />
-      {[-1, 1].map((k) => (
-        <Box key={`z${k}`} size={[0.62, H, T]} color={ALU} metal={0.8} rough={0.35} position={[0, H / 2, k * (0.22 - T / 2)]} />
-      ))}
-      {[-1, 1].map((k) => (
-        <Box key={`x${k}`} size={[T, H, 0.44]} color={ALU} metal={0.8} rough={0.35} position={[k * (0.31 - T / 2), H / 2, 0]} />
-      ))}
-      {/* profilés sombres sur les arêtes + coins renforcés */}
-      {[-1, 1].map((k) => (
-        <Box key={`tz${k}`} size={[0.63, 0.01, 0.02]} color={TRIM} metal={0.6} rough={0.4} position={[0, H, k * 0.222]} />
-      ))}
-      {[-1, 1].map((k) => (
-        <Box key={`tx${k}`} size={[0.02, 0.01, 0.45]} color={TRIM} metal={0.6} rough={0.4} position={[k * 0.312, H, 0]} />
-      ))}
-      {[-1, 1].flatMap((i) =>
-        [-1, 1].map((j) => (
-          <Box key={`c${i}${j}`} size={[0.03, H + 0.006, 0.03]} color={TRIM} metal={0.6} rough={0.4} position={[i * 0.305, H / 2, j * 0.215]} />
-        ))
-      )}
-      {/* fermoirs + poignée sur la face avant */}
-      {[-0.2, 0.2].map((x) => (
-        <group key={x} position={[x, 0.1, 0.226]}>
-          <Box size={[0.045, 0.04, 0.01]} color="#d9dde2" metal={0.9} rough={0.25} />
-          <Box size={[0.02, 0.012, 0.012]} color="#8d9298" metal={0.9} rough={0.3} position={[0, -0.012, 0.006]} />
-        </group>
-      ))}
-      <Box size={[0.012, 0.03, 0.03]} color={TRIM} position={[-0.07, 0.075, 0.235]} />
-      <Box size={[0.012, 0.03, 0.03]} color={TRIM} position={[0.07, 0.075, 0.235]} />
-      <Box size={[0.15, 0.022, 0.022]} color="#17181b" rough={0.6} position={[0, 0.075, 0.252]} />
+      {/* ── coque de la valise (modèle Gemini) ── */}
+      <CaseBase />
 
       {/* ── mousse découpée ── */}
       <mesh position={[0, (FY + T) / 2, 0]} receiveShadow>
@@ -1691,21 +3115,23 @@ function ForensicCase({ onPeek }: { onPeek: (id: string | null) => void }) {
         <meshStandardMaterial map={scale} color="#cfcfcb" roughness={0.6} />
       </mesh>
 
-      {/* ── couvercle ouvert (~110°) ── */}
-      <group position={[0, H, -0.22]} rotation={[-(Math.PI / 2 + 0.33), 0, 0]}>
-        {/* coque : plaque + rebords, l'intérieur regarde vers -y (vers nous une fois ouvert) */}
-        <Box size={[0.62, T, 0.44]} color={ALU} metal={0.8} rough={0.35} position={[0, 0.05 - T / 2, 0.22]} />
-        {[0, 0.44].map((z) => (
-          <Box key={z} size={[0.62, 0.05, T]} color={ALU} metal={0.8} rough={0.35} position={[0, 0.025, z === 0 ? T / 2 : 0.44 - T / 2]} />
-        ))}
-        {[-1, 1].map((k) => (
-          <Box key={k} size={[T, 0.05, 0.44]} color={ALU} metal={0.8} rough={0.35} position={[k * (0.31 - T / 2), 0.025, 0.22]} />
-        ))}
-        {[-1, 1].flatMap((i) =>
-          [0.015, 0.425].map((z) => (
-            <Box key={`${i}${z}`} size={[0.03, 0.056, 0.03]} color={TRIM} metal={0.6} rough={0.4} position={[i * 0.305, 0.025, z]} />
-          ))
-        )}
+      {/* ── couvercle (ouvert : ~110°) : cliquable en gros plan ── */}
+      <group
+        ref={lid}
+        position={[0, H, -0.22]}
+        onPointerOver={() => {
+          if (inCase()) document.body.style.cursor = "pointer"
+        }}
+        onPointerOut={() => {
+          if (inCase()) document.body.style.cursor = ""
+        }}
+        onClick={(e: ThreeEvent<MouseEvent>) => {
+          if (!inCase() || e.delta > 6) return
+          e.stopPropagation()
+          lidOpen.current = !lidOpen.current
+        }}
+      >
+        <CaseLid />
         <mesh position={[0, 0.012, 0.22]} rotation={[Math.PI / 2, 0, 0]} receiveShadow>
           <planeGeometry args={[0.596, 0.416]} />
           <meshStandardMaterial map={crate} roughness={1} />
@@ -1723,6 +3149,95 @@ function ForensicCase({ onPeek }: { onPeek: (id: string | null) => void }) {
 /* Tableau d'enquête (pièce 3) : l'analyse du disque dur, punaisée au mur.
    Fiches, capture du message, schéma du vecteur, post-it des constats,
    reliés par du fil rouge. La fiche « Rapport complet » ouvre le rapport. */
+/* Fiche du tableau : jaune au survol ; au clic elle se décroche, vient
+   devant le tableau en grand et se retourne sur son verso (le détail). */
+function BoardCard({
+  card: c,
+  back,
+  z,
+  open,
+  live,
+  onPick,
+  onClose,
+}: {
+  card: PinCard
+  back?: THREE.Texture
+  z: number
+  open: boolean
+  live: () => boolean
+  onPick: () => void
+  onClose: () => void
+}) {
+  const g = useRef<THREE.Group>(null)
+  const p = useRef(0)
+  // inclinaison au survol de la fiche agrandie (suit le curseur)
+  const tilt = useRef({ x: 0, y: 0, tx: 0, ty: 0 })
+  const { reduced } = useContext(Ctx)
+  // agrandie pour tenir ~0,85 m de large devant le tableau
+  const S = Math.min(0.85 / c.w, 0.82 / c.h)
+  useFrame((_, dt) => {
+    const o = g.current
+    if (!o) return
+    p.current = reduced ? (open ? 1 : 0) : THREE.MathUtils.damp(p.current, open ? 1 : 0, 5.5, dt)
+    const k = p.current
+    const e = k * k * (3 - 2 * k)
+    o.position.set(THREE.MathUtils.lerp(c.x, 0, e), THREE.MathUtils.lerp(c.y, 0.02, e), z + e * 0.42 + Math.sin(k * Math.PI) * 0.12)
+    const tl = tilt.current
+    if (!open) tl.tx = tl.ty = 0
+    tl.x = THREE.MathUtils.damp(tl.x, tl.tx, 8, dt)
+    tl.y = THREE.MathUtils.damp(tl.y, tl.ty, 8, dt)
+    // le côté sous le curseur s'enfonce légèrement, comme poussé du doigt
+    o.rotation.set(tl.y * 0.22 * e, Math.PI * THREE.MathUtils.smoothstep(k, 0.25, 0.95) + tl.x * 0.3 * e, THREE.MathUtils.lerp(c.r, 0, e))
+    o.scale.setScalar(THREE.MathUtils.lerp(1, S, e))
+  })
+  return (
+    <Outlined enabled={live}>
+      <group
+        ref={g}
+        position={[c.x, c.y, z]}
+        rotation={[0, 0, c.r]}
+        onPointerOver={() => {
+          if (live() || open) document.body.style.cursor = "pointer"
+        }}
+        onPointerMove={(e: ThreeEvent<PointerEvent>) => {
+          if (!open || !e.uv) return
+          e.stopPropagation()
+          tilt.current.tx = e.uv.x - 0.5
+          tilt.current.ty = e.uv.y - 0.5
+        }}
+        onPointerOut={() => {
+          tilt.current.tx = tilt.current.ty = 0
+          document.body.style.cursor = ""
+        }}
+        onClick={(e: ThreeEvent<MouseEvent>) => {
+          if (e.delta > 6) return
+          if (open) {
+            // fiche lue : un clic dessus la repunaise
+            e.stopPropagation()
+            document.body.style.cursor = ""
+            return onClose()
+          }
+          if (!live()) return
+          e.stopPropagation()
+          document.body.style.cursor = ""
+          onPick()
+        }}
+      >
+        <mesh castShadow receiveShadow>
+          <planeGeometry args={[c.w, c.h]} />
+          <meshStandardMaterial map={c.tex} roughness={c.key === "forum" ? 0.45 : 0.9} />
+        </mesh>
+        {back && (
+          <mesh rotation={[0, Math.PI, 0]} position={[0, 0, -0.0008]}>
+            <planeGeometry args={[c.w, c.h]} />
+            <meshStandardMaterial map={back} roughness={0.9} />
+          </mesh>
+        )}
+      </group>
+    </Outlined>
+  )
+}
+
 interface PinCard {
   key: string
   tex: THREE.Texture
@@ -1808,6 +3323,122 @@ function InvestigationBoard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lang])
   useEffect(() => () => cards.forEach((c) => c.tex.dispose()), [cards])
+  // verso de chaque fiche : le détail qu'on lit en la décrochant
+  const backs = useMemo(() => {
+    const d: Record<string, { kicker: string; title: string; rows: BoardBackRow[]; bg?: string }> = {
+      header: {
+        kicker: "INV-2601",
+        title: L("Fiche du dossier", "Case sheet"),
+        rows: [
+          ["Type", "OSINT / CTI"],
+          [L("Ouverture", "Opened"), L("22 janvier 2026", "January 22, 2026")],
+          [L("Statut", "Status"), L("Clos, analyse terminée", "Closed, analysis complete")],
+          [L("Livrables", "Deliverables"), L("Rapport, indicateurs, plan de réponse", "Report, indicators, response plan")],
+        ],
+      },
+      forum: {
+        kicker: L("Pièce · capture", "Exhibit · capture"),
+        title: L("La revendication", "The claim"),
+        rows: [
+          [L("Plateforme", "Platform"), "Breachforums"],
+          [L("Acteur", "Actor"), L("« telaviv », compte créé en déc. 2025", "\"telaviv\", account created Dec 2025")],
+          [L("Archive", "Archive"), L("5,4 Mo, export JSON", "5.4 MB, JSON export")],
+          [L("Exposition", "Exposure"), L("1 422 vues · 28 réponses", "1,422 views · 28 replies")],
+          [L("Récurrence", "Recurrence"), L("31 incidents similaires du même acteur", "31 similar incidents by the same actor")],
+        ],
+      },
+      vector: {
+        kicker: L("Analyse technique", "Technical analysis"),
+        title: L("Vecteur d'attaque", "Attack vector"),
+        rows: [
+          [L("Entrée", "Entry"), L("Accès invité Azure AD B2B", "Azure AD B2B guest access")],
+          [L("Pivot", "Pivot"), L("Token Graph API (Directory.Read.All, User.Read.All)", "Graph API token (Directory.Read.All, User.Read.All)")],
+          [L("Extraction", "Extraction"), L("Export JSON automatisé, script REST", "Automated JSON export, REST script")],
+          [L("Indice", "Clue"), L("Motif #EXT# des comptes invités", "#EXT# pattern of guest accounts")],
+        ],
+      },
+      post0: {
+        kicker: L("Post-it 1", "Sticky 1"),
+        title: L("Vecteur reconstitué", "Vector reconstructed"),
+        bg: "#f7e36b",
+        rows: [
+          L("Application OAuth malveillante avec consentement trop large", "Malicious OAuth app with overly broad consent"),
+          L("Token Graph API volé, droits de lecture de l'annuaire", "Stolen Graph API token, directory read rights"),
+          L("Appels Graph enchaînés pour vider l'annuaire", "Chained Graph calls to dump the directory"),
+        ],
+      },
+      post1: {
+        kicker: L("Post-it 2", "Sticky 2"),
+        title: L("Indicateurs et chronologie", "Indicators and timeline"),
+        bg: "#f9d65c",
+        rows: [
+          L("22/01 : revendication publique de la fuite", "Jan 22: public claim of the leak"),
+          L("JSON homogène, aucune erreur de parsing : extraction automatisée", "Uniform JSON, no parsing errors: automated extraction"),
+          L("Données : nom, prénom, téléphone, e-mail", "Data: first name, last name, phone, email"),
+        ],
+      },
+      post2: {
+        kicker: L("Post-it 3", "Sticky 3"),
+        title: L("Hypothèses", "Hypotheses"),
+        bg: "#f7e36b",
+        rows: [
+          [L("App OAuth", "OAuth app"), L("confiance élevée", "high confidence")],
+          [L("Token Graph", "Graph token"), L("confiance élevée", "high confidence")],
+          [L("Pipeline export", "Export pipeline"), L("confiance moyenne", "medium confidence")],
+          [L("Niveau", "Skill"), L("moyen : extraction propre, pas du scraping brut", "medium: clean extraction, not raw scraping")],
+        ],
+      },
+      post3: {
+        kicker: L("Post-it 4", "Sticky 4"),
+        title: L("Plan de remédiation", "Remediation plan"),
+        bg: "#f6c8d8",
+        rows: [
+          [L("0 à 24 h", "0 to 24 h"), L("Confinement : révoquer tokens et consentements", "Containment: revoke tokens and consents")],
+          [L("1 à 7 j", "1 to 7 d"), L("Surveillance et protection des utilisateurs", "Monitoring and user protection")],
+          [L("1 à 4 sem.", "1 to 4 wk"), L("Audit de sécurité, gouvernance des invités", "Security audit, guest governance")],
+        ],
+      },
+      summary: {
+        kicker: L("Synthèse", "Summary"),
+        title: L("Ce qu'il faut retenir", "Key takeaways"),
+        rows: [
+          L("Fuite revendiquée le 22/01 par « telaviv » sur Breachforums", "Leak claimed on Jan 22 by \"telaviv\" on Breachforums"),
+          L("Vecteur le plus probable : invité Azure AD B2B puis Graph API", "Most likely vector: Azure AD B2B guest, then Graph API"),
+          L("Rapport complet dans le dossier punaisé en bas", "Full report in the folder pinned below"),
+        ],
+      },
+      legal: {
+        kicker: L("Cadre", "Framework"),
+        title: L("Méthode et éthique", "Method and ethics"),
+        rows: [
+          L("Sources ouvertes uniquement, aucun accès non autorisé", "Open sources only, no unauthorized access"),
+          L("Aucune donnée personnelle reproduite, échantillon anonymisé", "No personal data reproduced, anonymized sample"),
+          L("Droit français, finalité académique et défensive", "French law, academic and defensive purpose"),
+        ],
+      },
+    }
+    const out: Record<string, THREE.Texture> = {}
+    for (const c of cards) {
+      const b = d[c.key]
+      if (b) out[c.key] = boardBackTexture(c.w, c.h, b.bg ?? "#fbfaf5", b.kicker, b.title, b.rows)
+    }
+    return out
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cards])
+  useEffect(() => () => Object.values(backs).forEach((t) => t.dispose()), [backs])
+  // fiche décrochée (état partagé avec la page : Échap / Retour la repunaisent)
+  const [openCard, setOpenCard] = useState<string | null>(null)
+  const pickCard = (k: string | null) => {
+    fx.boardCard = k
+    setOpenCard(k)
+  }
+  useEffect(() => {
+    if (!focused || sub !== null) pickCard(null)
+  }, [focused, sub])
+  useFrame(() => {
+    if (openCard !== fx.boardCard) setOpenCard(fx.boardCard)
+  })
+  const cardsLive = () => focused && sub === null && !fx.boardCard
   // punaises (haut de chaque fiche) et fils rouges entre elles
   const pinAt = (k: string) => {
     if (k === "report") return new THREE.Vector3(0.08, -0.215, 0.05)
@@ -1834,12 +3465,6 @@ function InvestigationBoard({
     // dossier sorti : il passe tout près de la lampe, on la baisse pour ne pas brûler les pages
     if (lamp.current) lamp.current.intensity = THREE.MathUtils.damp(lamp.current.intensity, focused ? (sub !== null ? 0.4 : 1.3) : 0, 3, dt)
   })
-  const Pin = ({ at, color }: { at: THREE.Vector3; color: string }) => (
-    <mesh position={at} castShadow>
-      <sphereGeometry args={[0.011, 14, 10]} />
-      <meshStandardMaterial color={color} roughness={0.35} />
-    </mesh>
-  )
   return (
     <group>
       {/* cadrage caméra */}
@@ -1849,13 +3474,25 @@ function InvestigationBoard({
       </mesh>
       {cards.map((c, i) => (
         <group key={c.key}>
-          <mesh position={[c.x, c.y, 0.024 + i * 0.0006]} rotation={[0, 0, c.r]} castShadow receiveShadow raycast={() => null}>
-            <planeGeometry args={[c.w, c.h]} />
-            <meshStandardMaterial map={c.tex} roughness={c.key === "forum" ? 0.45 : 0.9} />
-          </mesh>
+          <BoardCard card={c} back={backs[c.key]} z={0.024 + i * 0.0006} open={openCard === c.key} live={cardsLive} onPick={() => pickCard(c.key)} onClose={() => pickCard(null)} />
           <Pin at={pinAt(c.key)} color={c.pin} />
         </group>
       ))}
+      {/* fiche décrochée : un clic n'importe où sur le tableau la repunaise
+          (plan placé derrière la fiche agrandie, devant les autres) */}
+      {openCard && (
+        <mesh
+          position={[0, 0, 0.3]}
+          onClick={(e: ThreeEvent<MouseEvent>) => {
+            if (e.delta > 6) return
+            e.stopPropagation()
+            pickCard(null)
+          }}
+        >
+          <planeGeometry args={[6, 4]} />
+          <meshBasicMaterial visible={false} />
+        </mesh>
+      )}
       {/* le dossier complet, punaisé : on le sort pour tout lire */}
       <group
         onPointerMove={(e: ThreeEvent<PointerEvent>) => {
@@ -2081,6 +3718,8 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
   const planes = useMemo(
     () => [
       { p: new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), ok: (v: THREE.Vector3) => Math.abs(v.x) <= 3 && Math.abs(v.z) <= 3 },
+      // plateau du bureau (le code du tiroir y est écrit à l'encre invisible)
+      { p: new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.79), ok: (v: THREE.Vector3) => v.x >= -0.64 && v.x <= 1.84 && v.z >= -2.92 && v.z <= -1.98 },
       { p: new THREE.Plane(new THREE.Vector3(0, 0, 1), 3), ok: (v: THREE.Vector3) => Math.abs(v.x) <= 3 && v.y >= 0 && v.y <= 3.2 },
       { p: new THREE.Plane(new THREE.Vector3(1, 0, 0), 3), ok: (v: THREE.Vector3) => Math.abs(v.z) <= 3 && v.y >= 0 && v.y <= 3.2 },
     ],
@@ -2088,7 +3727,18 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
   )
   const hit = useMemo(() => new THREE.Vector3(), [])
   const cand = useMemo(() => new THREE.Vector3(), [])
-  const { scene } = useThree()
+  const { scene, gl } = useThree()
+  // ombres recalculées une seule fois par image (et une image sur deux sur mobile) :
+  // en automatique, chaque rendu de la scène (passe principale, profondeur et masque
+  // du contour jaune) les recalculait toutes
+  const shadowTick = useRef(0)
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false
+    gl.shadowMap.needsUpdate = true
+    return () => {
+      gl.shadowMap.autoUpdate = true
+    }
+  }, [gl])
   useEffect(() => {
     scene.add(target)
     return () => {
@@ -2096,6 +3746,14 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
     }
   }, [scene, target])
   useFrame(({ camera, pointer }, dt) => {
+    const tick = shadowTick.current++
+    if (tick % (TOUCH ? 2 : 1) === 0) gl.shadowMap.needsUpdate = true
+    // grande lumière d'ambiance (toute la pièce, 2048 px) : chaque image pendant
+    // l'intro (tout tombe), puis une image sur trois, la pièce bouge peu
+    if (key.current) {
+      key.current.shadow.autoUpdate = false
+      if (tick < 900 || tick % 3 === 0) key.current.shadow.needsUpdate = true
+    }
     ray.setFromCamera(pointer, camera)
     let best = Infinity
     for (const { p, ok } of planes) {
@@ -2117,8 +3775,9 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
     fx.spot.y = target.position.y
     fx.spot.z = target.position.z
     // coupure de courant (code Konami) : ambiance éteinte, il reste la torche et les gyrophares
-    fx.b = THREE.MathUtils.damp(fx.b, performance.now() < fx.blackoutUntil ? 1 : 0, 3, dt)
-    const dim = (1 - fx.b * 0.88) * (fx.uv ? 0.6 : 1)
+    // paliers francs : grésillement, coupure nette, retour hésitant (pas de fondu)
+    fx.b = darkness()
+    const dim = (1 - fx.b * 0.93) * (fx.uv ? 0.6 : 1)
     if (amb.current) amb.current.intensity = 0.55 * dim
     if (hemi.current) hemi.current.intensity = 0.6 * dim
     if (key.current) key.current.intensity = 1.1 * dim
@@ -2126,7 +3785,9 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
       spot.current.position.set(camera.position.x * 0.45, 5.5, camera.position.z * 0.45)
       spot.current.target = target
       // on range la lampe torche quand on lit une surface (sinon elle brûle le texte)
-      const want = isFramed(focused) || peek ? 0 : fx.uv ? 45 : 60
+      // exception : lampe UV en main devant le tableau, on peut le balayer (code du tiroir)
+      const uvBoard = fx.uv && focused === "enquete"
+      const want = uvBoard ? 22 : isFramed(focused) || peek ? 0 : fx.uv ? 45 : 60
       spot.current.intensity = THREE.MathUtils.damp(spot.current.intensity, want, 5, dt)
       spot.current.color.lerp(fx.uv ? violet : white, 1 - Math.exp(-8 * dt))
     }
@@ -2141,7 +3802,7 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
         intensity={1.1}
         color="#dfe6ff"
         castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={[SHADOW_LG, SHADOW_LG]}
         shadow-camera-left={-5}
         shadow-camera-right={5}
         shadow-camera-top={5}
@@ -2157,7 +3818,7 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
         decay={1.4}
         color="#fff4dc"
         castShadow
-        shadow-mapSize={[1024, 1024]}
+        shadow-mapSize={[SHADOW_MD, SHADOW_MD]}
         shadow-bias={-0.0008}
       />
     </>
@@ -2173,35 +3834,109 @@ function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number |
   const pitch = useRef(0)
   const yawT = useRef(0)
   const pitchT = useRef(0)
+  /** zoom de la vue d'ensemble (molette, pincement) : 1 = cadrage normal */
+  const zoom = useRef(1)
+  const zoomT = useRef(1)
+  const overview = useRef(true)
+  overview.current = !focused && !peek
   const look = useRef(new THREE.Vector3(0, 0.9, 0))
+  const shakeOff = useMemo(() => new THREE.Vector3(), [])
   const want = useMemo(() => new THREE.Vector3(), [])
   const wantLook = useMemo(() => new THREE.Vector3(), [])
   const wantUp = useMemo(() => new THREE.Vector3(0, 1, 0), [])
   const center = useMemo(() => new THREE.Vector3(), [])
   const normal = useMemo(() => new THREE.Vector3(), [])
   const quat = useMemo(() => new THREE.Quaternion(), [])
+  const tmpX = useMemo(() => new THREE.Vector3(), [])
 
+  /* Écran en portrait : une surface cadrée trop large pour l'écran est
+     cadrée sur sa hauteur (zoom limité), et on la parcourt en glissant
+     le doigt horizontalement (panoramique le long de la surface). */
+  const pan = useRef(0)
+  const panT = useRef(0)
+  const panRange = useRef(0)
+  const worldPerPx = useRef(0)
+  const panKey = useRef<string | null>(null)
   useEffect(() => {
     const el = gl.domElement
     let down: { x: number; y: number; yaw: number; pitch: number } | null = null
+    let panDown: { x: number; pan: number } | null = null
     const onDown = (e: PointerEvent) => {
       down = { x: e.clientX, y: e.clientY, yaw: yawT.current, pitch: pitchT.current }
     }
+    // le panoramique marche aussi par-dessus les surfaces DOM (écran du portable)
+    const onWinDown = (e: PointerEvent) => {
+      if (panRange.current <= 0) return
+      const t = e.target as HTMLElement | null
+      if (t?.closest("button, a, input, textarea, .cs-dock, .cs-chip")) return
+      panDown = { x: e.clientX, pan: panT.current }
+    }
     const onMove = (e: PointerEvent) => {
+      if (panDown) {
+        const r = panRange.current
+        panT.current = THREE.MathUtils.clamp(panDown.pan - (e.clientX - panDown.x) * worldPerPx.current, -r, r)
+        return
+      }
       if (!down) return
       yawT.current = THREE.MathUtils.clamp(down.yaw - (e.clientX - down.x) * 0.006, -0.85, 0.85)
       pitchT.current = THREE.MathUtils.clamp(down.pitch + (e.clientY - down.y) * 0.003, -0.25, 0.3)
     }
-    const onUp = () => {
+    const onUp = (e?: PointerEvent) => {
       down = null
+      panDown = null
+      if (e) touches.delete(e.pointerId)
+      pinch = 0
+    }
+    // zoom à la molette (vue d'ensemble seulement : en gros plan le cadrage est fixe)
+    const ZMIN = 0.42
+    const ZMAX = 1.2
+    const onWheel = (e: WheelEvent) => {
+      if (!overview.current) return
+      e.preventDefault()
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY
+      zoomT.current = THREE.MathUtils.clamp(zoomT.current * Math.exp(dy * 0.0012), ZMIN, ZMAX)
+    }
+    // pincement à deux doigts (mobile)
+    const touches = new Map<number, { x: number; y: number }>()
+    let pinch = 0
+    let pinchZoom = 1
+    const onTouchDown = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (touches.size === 2 && overview.current) {
+        const [a, b] = [...touches.values()]
+        pinch = Math.hypot(a.x - b.x, a.y - b.y)
+        pinchZoom = zoomT.current
+        down = null // deux doigts : on zoome, on ne pivote plus
+      }
+    }
+    const onTouchMove = (e: PointerEvent) => {
+      if (!touches.has(e.pointerId)) return
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (touches.size === 2 && pinch > 0) {
+        const [a, b] = [...touches.values()]
+        const d = Math.hypot(a.x - b.x, a.y - b.y)
+        zoomT.current = THREE.MathUtils.clamp(pinchZoom * (pinch / Math.max(d, 1)), ZMIN, ZMAX)
+      }
     }
     el.addEventListener("pointerdown", onDown)
+    el.addEventListener("pointerdown", onTouchDown)
+    el.addEventListener("pointermove", onTouchMove)
+    el.addEventListener("wheel", onWheel, { passive: false })
+    window.addEventListener("pointerdown", onWinDown)
     window.addEventListener("pointermove", onMove)
     window.addEventListener("pointerup", onUp)
+    // geste tactile interrompu (geste système, défilement) : on lâche aussi
+    window.addEventListener("pointercancel", onUp)
     return () => {
       el.removeEventListener("pointerdown", onDown)
+      el.removeEventListener("pointerdown", onTouchDown)
+      el.removeEventListener("pointermove", onTouchMove)
+      el.removeEventListener("wheel", onWheel)
+      window.removeEventListener("pointerdown", onWinDown)
       window.removeEventListener("pointermove", onMove)
       window.removeEventListener("pointerup", onUp)
+      window.removeEventListener("pointercancel", onUp)
     }
   }, [gl])
 
@@ -2211,6 +3946,7 @@ function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number |
     const aspect = size.width / size.height
     yaw.current = THREE.MathUtils.damp(yaw.current, yawT.current, 4, dt)
     pitch.current = THREE.MathUtils.damp(pitch.current, pitchT.current, 4, dt)
+    zoom.current = THREE.MathUtils.damp(zoom.current, zoomT.current, 8, dt)
     const subKey =
       focused === "competences" && sub !== null
         ? `unit-${sub}`
@@ -2222,6 +3958,11 @@ function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number |
     const peekKey = !focused && peek && PEEKS[peek] ? peek : null
     const anchor = peekKey ? anchors.get(peekKey) : subKey ? anchors.get(subKey) : isFramed(focused) ? anchors.get(focused) : undefined
 
+    if (!(anchor && (focused || peekKey))) {
+      panRange.current = 0
+      pan.current = 0
+      panKey.current = null
+    }
     if (anchor && (focused || peekKey)) {
       // face à la surface, cadrée bord à bord : c'est nous qui bougeons
       const spec = peekKey
@@ -2237,7 +3978,31 @@ function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number |
       normal.set(0, 0, 1).applyQuaternion(quat)
       wantUp.set(0, 1, 0).applyQuaternion(quat)
       const tanH = Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov) / 2)
-      const d = Math.max(spec.h / 2 / tanH, spec.w / 2 / (tanH * aspect)) * spec.margin
+      // écran bas (mobile en paysage) : plus de marge pour la fiche et la barre du bas
+      const margin = spec.margin * (size.height < 520 ? 1.22 : 1)
+      const fitH = (spec.h / 2 / tanH) * margin
+      const fitW = (spec.w / 2 / (tanH * aspect)) * margin
+      let d = Math.max(fitH, fitW)
+      let range = 0
+      if (aspect < 1 && fitW > fitH * 1.6) {
+        // trop large pour un écran en portrait : on zoome (au plus ×2,6) et on parcourt au doigt
+        d = Math.max(fitH, fitW / 2.6)
+        range = Math.max(0, (spec.w * margin) / 2 - d * tanH * aspect)
+      }
+      const key = peekKey ?? subKey ?? focused
+      if (key !== panKey.current) {
+        // nouvelle surface : texte à lire → bord gauche ; objet (tiroir, mallette) → centré
+        panKey.current = key
+        const reading = key === "projets" || key === "enquete" || key === "folder-read" || key === "board-read"
+        panT.current = reading ? -Infinity : 0
+        pan.current = reading ? -range : 0
+      }
+      panRange.current = range
+      worldPerPx.current = (2 * d * tanH * aspect) / size.width
+      panT.current = THREE.MathUtils.clamp(panT.current, -range, range)
+      pan.current = THREE.MathUtils.damp(pan.current, panT.current, 10, dt)
+      // décalage le long de la surface (son axe x)
+      center.addScaledVector(tmpX.set(1, 0, 0).applyQuaternion(quat), pan.current)
       wantLook.copy(center)
       want.copy(center).addScaledVector(normal, d)
     } else if (focused) {
@@ -2255,8 +4020,12 @@ function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number |
     } else {
       const parallax = reduced ? 0 : 0.06
       const az = Math.PI / 4 + yaw.current + pointer.x * parallax + (1 - intro) * 1.3
-      const el = 0.6 + pitch.current - pointer.y * parallax * 0.5 + (1 - intro) * 0.5
-      const r = 15.5 * Math.max(1, Math.pow(1.35 / aspect, 0.85)) * (1 + (1 - intro) * 0.9)
+      // écran en portrait : vue plus plongeante (la pièce occupe la hauteur) et
+      // recul modéré, quitte à rogner les coins (on peut pivoter au doigt)
+      const portrait = aspect < 1
+      const el = (portrait ? 0.78 : 0.6) + pitch.current - pointer.y * parallax * 0.5 + (1 - intro) * 0.5
+      const fit = portrait ? Math.pow(1.35 / aspect, 0.5) : Math.max(1, Math.pow(1.35 / aspect, 0.85))
+      const r = 15.5 * fit * zoom.current * (1 + (1 - intro) * 0.9)
       wantUp.set(0, 1, 0)
       wantLook.set(0, 0.45, -0.1)
       want.set(
@@ -2267,10 +4036,21 @@ function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number |
     }
     const k = reduced ? 60 : intro < 1 ? 60 : focused || peekKey ? 3 : 3.2
     const a = 1 - Math.exp(-k * dt)
+    camera.position.sub(shakeOff) // on retire la secousse de l'image précédente
     camera.position.lerp(want, a)
     look.current.lerp(wantLook, a)
     camera.up.lerp(wantUp, a).normalize()
     camera.lookAt(look.current)
+    // secousse (atterrissage des murs) : décalage bref, surtout vertical, vite amorti
+    if (fx.shake > 0.002 && !reduced) {
+      const s = fx.shake * 0.09
+      shakeOff.set((Math.random() - 0.5) * s, (Math.random() - 0.5) * s * 1.6, (Math.random() - 0.5) * s)
+      camera.position.add(shakeOff)
+      fx.shake *= Math.exp(-dt * 9)
+    } else {
+      shakeOff.set(0, 0, 0)
+      fx.shake = 0
+    }
   })
   return null
 }
@@ -2378,19 +4158,9 @@ function Diorama(props: CrimeSceneProps) {
   fx.idle = !focused
   fx.peek = props.peek
   const base = useRef<THREE.Group>(null)
-  const wood = useMemo(() => woodTexture(), [])
-  const wallBack = useMemo(() => {
-    const t = wallTexture(215)
-    t.repeat.set(3, 1.6)
-    return t
-  }, [])
-  const wallLeft = useMemo(() => {
-    const t = wallTexture(205)
-    t.repeat.set(3, 1.6)
-    return t
-  }, [])
   const cork = useMemo(() => corkboardTexture(true), [])
-  const plaque = useMemo(() => plaqueTexture(), [])
+  const plaque = useMemo(() => plaqueEngravingTexture(props.lang), [props.lang])
+  const baseGlow = useMemo(() => baseGlowTexture(), [])
   const progress = useProgress(0, 1.2)
 
   useFrame(({ clock }) => {
@@ -2406,24 +4176,26 @@ function Diorama(props: CrimeSceneProps) {
   return (
     <group ref={base}>
       {/* socle */}
-      <Box size={[6.9, 0.55, 6.9]} color="#121419" rough={0.5} metal={0.2} position={[0, -0.285, 0]} />
-      <Box size={[6.94, 0.02, 6.94]} color="#0b0c10" emissive="#5b7cff" emissiveIntensity={0.6} position={[0, -0.57, 0]} shadow={false} />
-      <mesh position={[0, -0.29, 3.452]}>
-        <planeGeometry args={[3.4, 0.42]} />
-        <meshStandardMaterial map={plaque} metalness={0.7} roughness={0.35} />
+      {/* corps laqué, liserés métal en haut et en bas, retrait sombre qui le
+          fait flotter, halo bleu diffus au sol au lieu d'un trait */}
+      <Box size={[6.9, 0.5, 6.9]} color="#171a21" rough={0.45} metal={0.25} position={[0, -0.26, 0]} />
+      <Box size={[6.95, 0.028, 6.95]} color="#6b717c" rough={0.3} metal={0.75} position={[0, -0.03, 0]} />
+      <Box size={[6.95, 0.028, 6.95]} color="#6b717c" rough={0.3} metal={0.75} position={[0, -0.49, 0]} />
+      <Box size={[6.55, 0.09, 6.55]} color="#07080b" rough={0.8} position={[0, -0.55, 0]} shadow={false} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.594, 0]} raycast={() => null}>
+        <planeGeometry args={[9.4, 9.4]} />
+        <meshBasicMaterial map={baseGlow} transparent opacity={0.32} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
       </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, 0]} receiveShadow>
-        <planeGeometry args={[6, 6]} />
-        <meshStandardMaterial map={wood} roughness={0.75} />
-      </mesh>
+      {/* plaque de laiton vissée sur la façade */}
+      <group position={[0, -0.26, 3.45]}>
+        <NamePlate engraving={plaque} />
+      </group>
+      <Floor />
 
       {/* murs */}
-      <Hinge delay={0.7} axis="x" position={[0, 0, -3]}>
-        <mesh position={[0, 1.6, -0.06]} receiveShadow castShadow>
-          <boxGeometry args={[6, 3.2, 0.12]} />
-          <meshStandardMaterial map={wallBack} roughness={0.9} />
-        </mesh>
-        <Box size={[6, 0.12, 0.03]} color="#0e0f12" position={[0, 0.06, 0.015]} />
+      <Hinge delay={1.0} span="x" position={[0, 0, -3]}>
+        {/* mur du fond : plâtre, plinthe, corniche (modèle Gemini) */}
+        <BackWall />
         {/* pièce 3 : le tableau d'enquête */}
         {hit(
           "enquete",
@@ -2433,6 +4205,8 @@ function Diorama(props: CrimeSceneProps) {
               <planeGeometry args={[1.82, 1.12]} />
               <meshStandardMaterial map={cork} roughness={0.95} />
             </mesh>
+            {/* code du tiroir à l'encre invisible, en petit dans le coin (lampe UV) */}
+            <UvDecal kind="text" text={DRAWER_CODE} size={[0.3, 0.047]} position={[-0.71, 0.5, 0.023]} rotation={[0, 0, 0.03]} />
             <InvestigationBoard
               focused={focused === "enquete"}
               lang={props.lang}
@@ -2444,19 +4218,15 @@ function Diorama(props: CrimeSceneProps) {
         )}
         <Clock />
       </Hinge>
-      <Hinge delay={0.95} axis="z" position={[-3, 0, 0]}>
+      <Hinge delay={1.2} span="z" position={[-3, 0, 0]}>
         {/* pas d'ombre portée : la lumière de la rue « passe » par la fenêtre */}
-        <mesh position={[-0.06, 1.6, 0]} receiveShadow>
-          <boxGeometry args={[0.12, 3.2, 6]} />
-          <meshStandardMaterial map={wallLeft} roughness={0.9} />
-        </mesh>
-        <Box size={[0.03, 0.12, 6]} color="#0e0f12" position={[0.015, 0.06, 0]} />
+        <LeftWall />
         <Window reduced={reduced} />
       </Hinge>
 
       {/* mobilier et pièces */}
       <Drop delay={1.4} height={4}>
-        <Desk />
+        <Desk onPeek={props.onPeek} />
         <Lamp reduced={reduced} />
         <Duck position={[1.02, 0.79, -2.8]} rotation={[0, -2.2, 0]} />
       </Drop>
@@ -2465,19 +4235,19 @@ function Diorama(props: CrimeSceneProps) {
         <CoatRack position={[-2.5, 0, 2.3]} rotation={[0, -Math.PI / 4, 0]} onPeek={props.onPeek} lang={props.lang} />
       </Drop>
       <Drop delay={1.7} height={4}>
-        <Safe position={[-2.7, 0, 1.45]} onPeek={props.onPeek} />
+        <Safe position={[-2.7, 0, 1.45]} onPeek={props.onPeek} lang={props.lang} />
       </Drop>
       <UvTraces />
       <Drop delay={1.75} height={3} spin={1.2}>
         {hit("projets", <Laptop />)}
       </Drop>
       <Drop delay={1.9} height={3}>
-        <DriveKit />
+        <DriveKit onPeek={props.onPeek} />
       </Drop>
       <Drop delay={1.6} height={4}>
         {hit(
           "competences",
-          <Server open={focused === "competences"} reduced={reduced} lang={props.lang} sub={props.sub} onSub={props.onSub} />
+          <Server open={focused === "competences"} reduced={reduced} lang={props.lang} sub={focused === "competences" ? props.sub : null} onSub={props.onSub} />
         )}
       </Drop>
       <Drop delay={1.5} height={4}>
@@ -2491,9 +4261,10 @@ function Diorama(props: CrimeSceneProps) {
             onArrive={props.onArrive}
           />
         )}
-          <Paper seed={21} position={[-2.0, 0.003, -0.85]} />
-        <Paper seed={22} position={[-1.85, 0.004, -1.25]} />
-        <Paper seed={23} position={[-2.15, 0.005, -0.55]} />
+      </Drop>
+      {/* plante dans le coin du fond, entre l'armoire et le bureau */}
+      <Drop delay={1.7} height={3}>
+        <Plant position={[-2.6, 0, -2.6]} rotation={[0, 0.6, 0]} scale={1.2} reduced={reduced} />
       </Drop>
       <Drop delay={1.85} height={2.5} spin={-2}>
         <Chair />
@@ -2506,13 +4277,21 @@ function Diorama(props: CrimeSceneProps) {
       </Drop>
       <Drop delay={2.3} height={2.5}>
         <ForensicCase onPeek={props.onPeek} />
-        <Paper seed={31} position={[0.3, 0.003, 0.2]} />
-        <Paper seed={32} position={[-0.4, 0.004, -0.2]} />
       </Drop>
       <Drop delay={2.45} height={2}>
-        <Tape from={[-2.9, 3.25]} to={[3.25, 3.25]} h={0.75} />
-        <Tape from={[3.25, 3.25]} to={[3.25, -2.9]} h={0.75} />
+        {[TAPE_A, TAPE_B, TAPE_C].map(([x, z]) => (
+          <Stanchion key={x + "," + z} position={[x, 0, z]} h={0.75} />
+        ))}
+        {/* registre des pièces : porte-bloc accroché au poteau de devant */}
+        <Registry onPeek={props.onPeek} onSelect={props.onSelect} onHover={props.onHover} />
       </Drop>
+      {/* les poteaux posés, la rubalise se déroule de l'un à l'autre */}
+      <Tape from={TAPE_A} to={TAPE_B} h={0.75} delay={2.95} />
+      {/* feuilles volantes : elles tombent en virevoltant une fois les meubles posés */}
+      <Papers />
+      {/* coupure de courant : la police scientifique passe inspecter */}
+      <ForensicTeam />
+      <Tape from={TAPE_B} to={TAPE_C} h={0.75} delay={3.5} />
 
       {EVIDENCE.map((ev, i) => (
         <Marker
@@ -2539,6 +4318,8 @@ function Diorama(props: CrimeSceneProps) {
    3. toutes les textures sont envoyées au GPU. Puis onReady. */
 function Ready({ onReady, playing, t0 }: { onReady?: () => void; playing: boolean; t0: { current: number } }) {
   const { gl, scene, camera } = useThree()
+  // dev : accès au rendu depuis la console (mesures de perf)
+  if (import.meta.env.DEV) (window as unknown as { __three?: unknown }).__three = { gl, scene, camera }
   useEffect(() => {
     let cancelled = false
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -2559,7 +4340,22 @@ function Ready({ onReady, playing, t0 }: { onReady?: () => void; playing: boolea
           ])
         }
         await wait(60) // laisse les textures se redessiner avec les bonnes polices
+        // tous les groupes échelonnés doivent être montés avant de compiler
+        const t0w = performance.now()
+        while ((stagger.pending > 0 || stagger.busy) && performance.now() - t0w < 8000) await wait(30)
         if (cancelled) return
+        // petites pièces (vis, touches, voyants…) : leur ombre est invisible à cette
+        // échelle mais chaque lumière à ombres les redessine à chaque image
+        scene.updateMatrixWorld(true)
+        const ws = new THREE.Vector3()
+        scene.traverse((o) => {
+          const m = o as THREE.Mesh
+          if (!m.isMesh || !m.castShadow || (m as THREE.InstancedMesh).isInstancedMesh) return
+          const g = m.geometry
+          if (!g.boundingSphere) g.computeBoundingSphere()
+          m.getWorldScale(ws)
+          if ((g.boundingSphere?.radius ?? 1) * Math.max(ws.x, ws.y, ws.z) < 0.035) m.castShadow = false
+        })
         const hidden: THREE.Object3D[] = []
         scene.traverse((o) => {
           if (!o.visible) {
@@ -2567,35 +4363,77 @@ function Ready({ onReady, playing, t0 }: { onReady?: () => void; playing: boolea
             o.visible = true
           }
         })
-        await gl.compileAsync(scene, camera)
-        if (cancelled) return
-        // les composants d'intro remasquent leurs objets à chaque image :
-        // on les réaffiche juste le temps d'un rendu (compile les passes d'ombre)
-        // les objets de l'intro sont encore hors champ (au-dessus de la pièce) :
-        // sans ça, leur géométrie et leurs ombres seraient préparées en pleine intro
-        hidden.forEach((o) => (o.visible = true))
-        const culled: THREE.Object3D[] = []
+        // compilé comme au rendu réel : la scène passe toujours par la cible du
+        // post-traitement (espace couleur linéaire). Compilée vers l'écran, chaque
+        // shader serait à refaire pendant l'intro (gels de 100 à 300 ms)
+        const rt = new THREE.WebGLRenderTarget(8, 8)
+        // compilation lancée objet par objet (avec les lumières de la scène), par
+        // paquets entrecoupés de pauses : la partie synchrone ne bloque plus d'un bloc
+        const toCompile: THREE.Object3D[] = []
         scene.traverse((o) => {
-          if (o.frustumCulled) {
-            culled.push(o)
-            o.frustumCulled = false
-          }
+          if ((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints) toCompile.push(o)
         })
-        gl.render(scene, camera)
-        culled.forEach((o) => (o.frustumCulled = true))
+        const pending: Promise<unknown>[] = []
+        for (let i = 0; i < toCompile.length; i += 60) {
+          if (cancelled) return
+          gl.setRenderTarget(rt)
+          for (const o of toCompile.slice(i, i + 60)) pending.push(gl.compileAsync(o, camera, scene))
+          gl.setRenderTarget(null)
+          await new Promise((r) => setTimeout(r, 0))
+        }
+        await Promise.all(pending)
+        if (cancelled) return
+        // premier rendu (envoi des géométries, textures et passes d'ombre au GPU) :
+        // découpé en petites tranches entrecoupées de pauses, pour ne pas bloquer
+        // la page d'un coup (écran de chargement figé, mauvais score de blocage)
         hidden.forEach((o) => (o.visible = false))
+        const yieldNow = () => new Promise<void>((r) => setTimeout(r, 0))
+        const all: THREE.Object3D[] = []
+        const drawables: THREE.Object3D[] = []
+        scene.traverse((o) => {
+          all.push(o)
+          if ((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints) drawables.push(o)
+        })
+        const BATCH = 70
+        for (let i = 0; i < drawables.length; i += BATCH) {
+          if (cancelled) return
+          const batch = new Set(drawables.slice(i, i + BATCH))
+          const vis = all.map((o) => o.visible)
+          const cull = all.map((o) => o.frustumCulled)
+          for (const o of all) {
+            const draw = (o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints
+            o.visible = !draw || batch.has(o)
+            if (batch.has(o)) o.frustumCulled = false
+          }
+          gl.setRenderTarget(rt)
+          gl.shadowMap.needsUpdate = true
+          gl.render(scene, camera)
+          gl.setRenderTarget(null)
+          all.forEach((o, k) => {
+            o.visible = vis[k]
+            o.frustumCulled = cull[k]
+          })
+          await yieldNow()
+        }
+        rt.dispose()
         const seen = new Set<THREE.Texture>()
+        const texs: THREE.Texture[] = []
         scene.traverse((o) => {
           const m = (o as THREE.Mesh).material
           for (const mat of Array.isArray(m) ? m : m ? [m] : []) {
             for (const v of Object.values(mat)) {
               if (v instanceof THREE.Texture && !seen.has(v)) {
                 seen.add(v)
-                gl.initTexture(v)
+                texs.push(v)
               }
             }
           }
         })
+        for (let i = 0; i < texs.length; i += 6) {
+          if (cancelled) return
+          texs.slice(i, i + 6).forEach((tx) => gl.initTexture(tx))
+          await yieldNow()
+        }
       } catch {
         /* au pire : intro un peu moins fluide */
       }
@@ -2606,8 +4444,13 @@ function Ready({ onReady, playing, t0 }: { onReady?: () => void; playing: boolea
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  // départ de l'intro : quelques images après la fin du chargement (les premières
+  // sont les plus lentes), décalé du temps que l'écran de chargement met à
+  // s'effacer (≈ 0,9 s) : sinon le début du parquet tombe derrière lui
+  const warmFrames = useRef(0)
   useFrame(({ clock }) => {
-    if (playing && t0.current === Infinity) t0.current = clock.elapsedTime
+    if (!playing || t0.current !== Infinity) return
+    if (++warmFrames.current >= 3) t0.current = clock.elapsedTime + 0.8
   })
   return null
 }
@@ -2615,6 +4458,8 @@ function Ready({ onReady, playing, t0 }: { onReady?: () => void; playing: boolea
 export default function CrimeScene(props: CrimeSceneProps) {
   const t0 = useRef(props.reduced ? 0 : Infinity)
   const mobile = typeof window !== "undefined" && window.innerWidth < 768
+  // définition plafonnée, et abaissée si la machine n'arrive pas à suivre
+  const [dpr, setDpr] = useState(mobile ? 1.25 : 1.5)
   useEffect(() => {
     document.body.style.cursor = props.hovered ? "pointer" : ""
     return () => {
@@ -2625,7 +4470,11 @@ export default function CrimeScene(props: CrimeSceneProps) {
   return (
     <Canvas
       shadows
-      dpr={[1, mobile ? 1.5 : 1.75]}
+      dpr={dpr}
+      // pas d'images pendant le chargement (le canvas est sous l'écran de chargement) :
+      // la scène se monte par tranches sans rien compiler ni dessiner, le
+      // préchauffage s'occupe de tout d'un coup, puis l'intro démarre
+      frameloop={props.playing ? "always" : "never"}
       camera={{ fov: 30, near: 0.1, far: 80, position: [20, 18, 20] }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
       onPointerMissed={() => {
@@ -2638,10 +4487,11 @@ export default function CrimeScene(props: CrimeSceneProps) {
       <Ctx.Provider value={{ reduced: props.reduced, t0 }}>
         <color attach="background" args={["#06070a"]} />
         <fog attach="fog" args={["#06070a", 20, 42]} />
+        <PerformanceMonitor onDecline={() => setDpr(1)} />
         <Rig focused={props.focused} sub={props.sub} peek={props.peek} />
         <Lights focused={props.focused} peek={props.peek} />
         <Selection>
-          <EffectComposer multisampling={4} autoClear={false}>
+          <EffectComposer multisampling={mobile ? 0 : 2} autoClear={false}>
             <Outline blur visibleEdgeColor={0xffd43b} hiddenEdgeColor={0xffd43b} edgeStrength={6} width={1200} />
             <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.2} intensity={0.9} />
             <Noise opacity={0.045} />

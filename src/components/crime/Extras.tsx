@@ -4,16 +4,20 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useFrame, type ThreeEvent } from "@react-three/fiber"
 import { Select } from "@react-three/postprocessing"
-import { RoundedBox } from "@react-three/drei"
 import * as THREE from "three"
 import { Box, Cyl, type V3 } from "./primitives"
 import { findEgg, fx } from "./eggs"
 import { anchorRef } from "./portals"
+import { SafeBody, SafeDoor } from "./SafeShell"
+import { coatParts, notePocket } from "./TrenchModel"
+import { CoffeeMug, RubberDuck } from "./SmallProps"
+import { UsbStick } from "./CaseProps"
+import { FRAGMENTS, findFragment, setCase, useCase } from "./investigation"
 
-const MONO = "'IBM Plex Mono', ui-monospace, monospace"
-const SANS = "'IBM Plex Sans Condensed', 'Arial Narrow', sans-serif"
+export const MONO = "'IBM Plex Mono', ui-monospace, monospace"
+export const SANS = "'IBM Plex Sans Condensed', 'Arial Narrow', sans-serif"
 
-function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
+export function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
   const cv = document.createElement("canvas")
   cv.width = w
   cv.height = h
@@ -58,252 +62,32 @@ export function Outlined({ enabled, children }: { enabled: () => boolean; childr
   )
 }
 
-/* ══════════════ Portemanteau, trench (tissu) et chapeau ══════════════ */
+/* ══════════════ Portemanteau, trench et chapeau ══════════════ */
 
-/* ══ Trench 3D (low-poly, comme le reste du diorama) ══════════════════
+/* ══ Trench 3D statique (low-poly, comme le reste du diorama) ══════════
    Repère : origine au col (sur la patère), +x = devant (vers la pièce),
-   z = côtés, y vers le bas en négatif. Toutes les pièces sont « cuites »
-   dans ce repère ; un squelette de ressorts (dos + 2 manches) déforme
-   leurs sommets : le bas et les manches se balancent. */
-const HOOK = 0.15 // distance patère / mât
+   z = côtés, y vers le bas en négatif. */
+/* Trench d'inspecteur pendu par le col (modèle conçu avec Gemini) : épaules
+   qui tombent depuis la patère, plis souples plus marqués vers l'ourlet, coupe
+   évasée et fente dans le dos, col rabattu, larges revers crantés, patte de
+   tempête, ceinture à boucle et pans libres, épaulettes, manches à pattes,
+   poches passepoilées en biais (la droite cache le billet). */
+const HOOK = 0.15
 const NOTE_W = 0.05
 const NOTE_H = 0.068
-const COAT_LEN = 1.02
 
-/** Billet : position et orientation dans le repère du manteau */
 type NotePose = { pos: THREE.Vector3; quat: THREE.Quaternion }
 
-// silhouette du corps : [hauteur, demi-largeur (côtés), profondeur devant, profondeur dos]
-// dos plus plat que le devant : le manteau pend contre le mât sans le traverser
-const BODY_RINGS: [number, number, number, number][] = [
-  [0, 0.072, 0.052, 0.04],
-  [-0.022, 0.115, 0.066, 0.046],
-  [-0.058, 0.188, 0.088, 0.056],
-  [-0.1, 0.2, 0.1, 0.062],
-  [-0.2, 0.2, 0.108, 0.064],
-  [-0.36, 0.19, 0.11, 0.064],
-  [-0.53, 0.172, 0.1, 0.06],
-  [-0.64, 0.19, 0.108, 0.064],
-  [-0.84, 0.23, 0.118, 0.07],
-  [-COAT_LEN, 0.262, 0.126, 0.074],
-]
-const ringAt = (y: number) => {
-  for (let i = 0; i < BODY_RINGS.length - 1; i++) {
-    const [y0, a0, f0, k0] = BODY_RINGS[i]
-    const [y1, a1, f1, k1] = BODY_RINGS[i + 1]
-    if (y <= y0 && y >= y1) {
-      const t = (y0 - y) / (y0 - y1)
-      return [a0 + (a1 - a0) * t, f0 + (f1 - f0) * t, k0 + (k1 - k0) * t]
-    }
-  }
-  const l = BODY_RINGS[BODY_RINGS.length - 1]
-  return [l[1], l[2], l[3]]
-}
-/** Point de la surface du corps à la hauteur y, angle th (0 = devant), décalé de off */
-const surf = (y: number, th: number, off = 0) => {
-  const [a, f, k] = ringAt(y)
-  const b = Math.cos(th) >= 0 ? f : k
-  const p = new THREE.Vector3(Math.cos(th) * b, y, Math.sin(th) * a)
-  const n = new THREE.Vector3(Math.cos(th) / b, 0, Math.sin(th) / a).normalize()
-  return { p: p.addScaledVector(n, off), n }
-}
-const BEIGE = "#b59c6c"
-const BEIGE_D = "#957d52"
-const BROWN = "#3a2a1a"
-
-/** Tronc : anneaux elliptiques reliés, ouvert en haut et en bas */
-function bodyGeometry(seg = 24) {
-  const pos: number[] = []
-  const idx: number[] = []
-  BODY_RINGS.forEach(([y, a, f, k]) => {
-    for (let i = 0; i <= seg; i++) {
-      const th = (i / seg) * Math.PI * 2
-      const b = Math.cos(th) >= 0 ? f : k
-      pos.push(Math.cos(th) * b, y, Math.sin(th) * a)
-    }
-  })
-  for (let r = 0; r < BODY_RINGS.length - 1; r++)
-    for (let i = 0; i < seg; i++) {
-      const p = r * (seg + 1) + i
-      const q = p + seg + 1
-      idx.push(p, q, p + 1, p + 1, q, q + 1)
-    }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
-  g.setIndex(idx)
-  g.computeVertexNormals()
-  return g
-}
-
-/** Ruban plaqué sur le corps, de y0 à y1, centré sur l'angle th (qui peut
-    varier linéairement jusqu'à th1) : suit la surface et la déformation */
-function ribbonGeometry(y0: number, y1: number, th0: number, th1: number, w: number, off = 0.002) {
-  const pos: number[] = []
-  const idx: number[] = []
-  const steps = Math.max(2, Math.round(Math.abs(y1 - y0) / 0.03))
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps
-    const y = y0 + (y1 - y0) * t
-    const th = th0 + (th1 - th0) * t
-    const { p } = surf(y, th, off)
-    const [a, f, k] = ringAt(y)
-    const b = Math.cos(th) >= 0 ? f : k
-    const tg = new THREE.Vector3(-Math.sin(th) * b, 0, Math.cos(th) * a).normalize()
-    pos.push(p.x - tg.x * w / 2, p.y, p.z - tg.z * w / 2, p.x + tg.x * w / 2, p.y, p.z + tg.z * w / 2)
-    if (i < steps) {
-      const q = i * 2
-      idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3)
-    }
-  }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
-  g.setIndex(idx)
-  g.computeVertexNormals()
-  return g
-}
-
-/** Pièce posée à plat sur le corps (rabat, épaulette...) : boîte orientée selon la surface */
-function onBody(size: V3, y: number, th: number, off: number, tilt = 0) {
-  const { p, n } = surf(y, th, off)
-  const g = new THREE.BoxGeometry(size[0], size[1], size[2])
-  const m = new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(UPV, n).normalize(), UPV, n)
-  g.applyMatrix4(new THREE.Matrix4().makeRotationZ(tilt))
-  g.applyMatrix4(m)
-  g.translate(p.x, p.y, p.z)
-  return g
-}
 const UPV = new THREE.Vector3(0, 1, 0)
-
-/** Revers : triangle épais plaqué sur la poitrine */
-function lapelGeometry(side: 1 | -1) {
-  const sh = new THREE.Shape()
-  sh.moveTo(0, 0)
-  sh.lineTo(side * 0.075, -0.07)
-  sh.lineTo(side * 0.012, -0.3)
-  sh.lineTo(side * -0.008, -0.02)
-  sh.closePath()
-  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.01, bevelEnabled: false })
-  // forme dessinée dans le plan (z, y) : on la tourne pour qu'elle regarde +x
-  g.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI / 2))
-  g.applyMatrix4(new THREE.Matrix4().makeScale(1, 1, -1))
-  // posée sur la poitrine (devant le tronc), le bas légèrement plus en avant
-  g.rotateY(side * -0.35)
-  g.rotateZ(0.08)
-  g.translate(0.108, -0.04, side * 0.03)
-  return g
-}
-
-/** Manche : tronc de cône de l'épaule au poignet ; son haut est sous l'épaule */
-const SLEEVE_TOP = -0.1
-const SLEEVE_LEN = 0.58
-const SLEEVE_Z = 0.198
-function sleeveGeometry(side: 1 | -1) {
-  const g = new THREE.CylinderGeometry(0.046, 0.053, SLEEVE_LEN, 10, 1, false)
-  g.scale(1, 1, 0.9)
-  g.translate(0, -SLEEVE_LEN / 2, 0)
-  g.rotateZ(-0.05)
-  g.translate(0.012, SLEEVE_TOP, side * SLEEVE_Z)
-  return g
-}
-function cuffGeometry(side: 1 | -1) {
-  const g = new THREE.CylinderGeometry(0.057, 0.057, 0.045, 10, 1, true)
-  g.scale(1, 1, 0.9)
-  g.translate(0, -SLEEVE_LEN + 0.06, 0)
-  g.rotateZ(-0.05)
-  g.translate(0.012, SLEEVE_TOP, side * SLEEVE_Z)
-  return g
-}
-/** Épaule : sphère entière au sommet de la manche, qui prolonge la pente du cou */
-function shoulderGeometry(side: 1 | -1) {
-  const g = new THREE.SphereGeometry(0.05, 12, 8)
-  g.scale(1, 0.95, 0.9)
-  g.translate(0.008, SLEEVE_TOP + 0.004, side * (SLEEVE_Z - 0.004))
-  return g
-}
-
-/** Col de trench : haut dans le dos, bas sur les côtés, ouvert en V devant
-    (où partent les revers), légèrement évasé vers le haut */
-function collarGeometry() {
-  const seg = 28
-  const gap = 0.55 // ouverture du V devant (radians de part et d'autre)
-  const pos: number[] = []
-  const idx: number[] = []
-  for (let i = 0; i <= seg; i++) {
-    const th = gap + (i / seg) * (Math.PI * 2 - gap * 2)
-    const back = (1 - Math.cos(th)) / 2 // 0 devant, 1 dans le dos
-    const h = 0.012 + 0.036 * back
-    const a = 0.078
-    const b = Math.cos(th) >= 0 ? 0.058 : 0.046
-    const flare = 1.08
-    pos.push(Math.cos(th) * b, -0.012, Math.sin(th) * a)
-    pos.push(Math.cos(th) * b * flare, -0.012 + h, Math.sin(th) * a * flare)
-    if (i < seg) {
-      const q = i * 2
-      idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3)
-    }
-  }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
-  g.setIndex(idx)
-  g.computeVertexNormals()
-  return g
-}
-
 function Coat3D({ onPeek, note }: { onPeek: (id: string | null) => void; note: NotePose }) {
   const mats = useRef<THREE.MeshStandardMaterial[]>([])
   const hot = useRef(false)
-  const parts = useMemo(() => {
-    const list: { geo: THREE.BufferGeometry; color: string }[] = []
-    const add = (geo: THREE.BufferGeometry, color: string) => list.push({ geo, color })
-    add(bodyGeometry(), BEIGE)
-    add(collarGeometry(), BEIGE_D)
-    add(lapelGeometry(1), "#c6ad7c")
-    add(lapelGeometry(-1), "#c6ad7c")
-    // fermeture croisée (rabat du devant) : ruban qui suit le bombé du devant
-    add(ribbonGeometry(-0.3, -COAT_LEN + 0.01, 0.06, 0.06, 0.014, 0.003), BEIGE_D)
-    // ceinture : bande autour de la taille + boucle + pan qui pend
-    {
-      const [a, f, k] = ringAt(-0.53)
-      const belt = new THREE.CylinderGeometry(1, 1, 0.045, 24, 1, true)
-      const bp = belt.attributes.position as THREE.BufferAttribute
-      for (let i = 0; i < bp.count; i++) {
-        const x = bp.getX(i)
-        bp.setX(i, x * ((x >= 0 ? f : k) + 0.006))
-        bp.setZ(i, bp.getZ(i) * (a + 0.006))
-      }
-      belt.translate(0, -0.53, 0)
-      add(belt, BEIGE_D)
-      add(onBody([0.05, 0.05, 0.008], -0.53, 0.18, 0.012), BROWN)
-      add(ribbonGeometry(-0.55, -0.76, 0.3, 0.38, 0.032, 0.012), BEIGE_D)
-    }
-    // boutons sur deux rangs
-    for (const y of [-0.37, -0.46, -0.64, -0.76])
-      for (const th of [-0.28, 0.32]) {
-        const g = new THREE.CylinderGeometry(0.011, 0.011, 0.006, 8)
-        const { p, n } = surf(y, th, 0.004)
-        g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(UPV, n)))
-        g.translate(p.x, p.y, p.z)
-        add(g, BROWN)
-      }
-    // rabats de poches (le droit, vu de face, cache le bas du billet)
-    for (const th of [-0.5, 0.5]) add(onBody([0.09, 0.032, 0.01], -0.72, th, 0.006), BEIGE_D)
-    // épaulettes, épaules, manches
-    for (const side of [1, -1] as const) {
-      const g = new THREE.BoxGeometry(0.03, 0.008, 0.11)
-      g.translate(0.01, -0.045, side * 0.13)
-      g.rotateX(side * 0.36)
-      add(g, BEIGE_D)
-      add(shoulderGeometry(side), BEIGE)
-      add(sleeveGeometry(side), BEIGE)
-      add(cuffGeometry(side), BEIGE_D)
-    }
-    return list
-  }, [])
+  const parts = useMemo(() => coatParts(), [])
   useEffect(() => () => parts.forEach((p) => p.geo.dispose()), [parts])
 
   // pose du billet : derrière le rabat droit (vu de face), le haut dépasse
   useMemo(() => {
-    const { p, n } = surf(-0.72, -0.5, 0.0035)
+    const { p, n } = notePocket()
     note.quat.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(UPV, n).normalize(), UPV, n))
     note.pos.copy(p).add(new THREE.Vector3(0, NOTE_H * 0.32, 0))
   }, [note])
@@ -569,17 +353,19 @@ function flagTexture() {
     c.lineWidth = 8
     c.strokeRect(10, 10, 492, 320)
     c.fillStyle = "#b8322a"
-    c.font = `700 64px ${MONO}`
-    c.fillText("FLAG", 40, 100)
+    c.font = `700 50px ${MONO}`
+    c.fillText("FRAGMENT 1/3", 40, 96)
     c.fillStyle = "#1d1d1b"
-    c.font = `500 34px ${MONO}`
-    c.fillText("{03h14_tout_est_", 40, 170)
-    c.fillText(" dans_les_details}", 40, 216)
+    c.font = `600 52px ${MONO}`
+    c.fillText(FRAGMENTS[0], 40, 186)
+    c.font = `500 26px ${MONO}`
+    c.fillStyle = "#6a655a"
+    c.fillText("3 fragments → FLAG{…}", 40, 270)
   })
 }
 
 /* Face de la porte : vert bouteille, double filet doré, coins ornés */
-function doorTexture() {
+function doorTexture(lang: "fr" | "en") {
   return canvasTex(512, 640, (c) => {
     c.fillStyle = "#22302a"
     c.fillRect(0, 0, 512, 640)
@@ -610,14 +396,15 @@ function doorTexture() {
     c.textAlign = "center"
     c.fillText("MB · 26", 256, 112)
     c.font = `500 15px ${MONO}`
-    c.fillText("COFFRE  ·  CLASSE IV", 256, 140)
+    c.fillText(lang === "fr" ? "COFFRE  ·  CLASSE IV" : "SAFE  ·  CLASS IV", 256, 140)
   })
 }
 
 /* Coffre-fort (hors registre) : compact, arêtes arrondies, porte affleurante.
    Porte côté +x, charnières côté -z. Code : l'heure du crime. Une fois
    ouvert, la caméra plonge à l'intérieur. */
-export function Safe({ position, onPeek }: { position: V3; onPeek: (id: string | null) => void }) {
+export function Safe({ position, onPeek, lang }: { position: V3; onPeek: (id: string | null) => void; lang: "fr" | "en" }) {
+  const kase = useCase()
   const door = useRef<THREE.Group>(null)
   const glow = useRef<THREE.PointLight>(null)
   const face = useRef<THREE.PointLight>(null)
@@ -627,7 +414,8 @@ export function Safe({ position, onPeek }: { position: V3; onPeek: (id: string |
   const openT = useRef(0)
   const labels = useMemo(() => KEYS.map(keyTexture), [])
   const flag = useMemo(() => flagTexture(), [])
-  const front = useMemo(() => doorTexture(), [])
+  const front = useMemo(() => doorTexture(lang), [lang])
+  useEffect(() => () => front.dispose(), [front])
   const screen = useMemo(() => {
     const cv = document.createElement("canvas")
     cv.width = 256
@@ -644,10 +432,11 @@ export function Safe({ position, onPeek }: { position: V3; onPeek: (id: string |
     c.textAlign = "center"
     c.textBaseline = "middle"
     c.fillStyle = state === "err" ? "#ff5a4a" : state === "open" ? "#7ee2a0" : "#9ff0b0"
-    const txt = state === "err" ? "ERREUR" : state === "open" ? "OUVERT" : (entry + "____").slice(0, 4).split("").join(" ")
+    const txt =
+      state === "err" ? (lang === "fr" ? "ERREUR" : "ERROR") : state === "open" ? (lang === "fr" ? "OUVERT" : "OPEN") : (entry + "____").slice(0, 4).split("").join(" ")
     c.fillText(txt, 128, 42)
     screen.t.needsUpdate = true
-  }, [entry, state, screen])
+  }, [entry, state, screen, lang])
   useEffect(() => {
     if (state !== "err") return
     const id = window.setTimeout(() => {
@@ -657,6 +446,8 @@ export function Safe({ position, onPeek }: { position: V3; onPeek: (id: string |
     return () => window.clearTimeout(id)
   }, [state])
   const openAt = useRef(-1)
+  const diveTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(diveTimer.current), [])
   useFrame(({ clock }, dt) => {
     if (face.current) face.current.intensity = THREE.MathUtils.damp(face.current.intensity, fx.peek === "safe" ? 1.1 : 0, 4, dt)
     // ouverture en deux temps : le levier bascule, petite pause, puis la porte pivote
@@ -671,14 +462,15 @@ export function Safe({ position, onPeek }: { position: V3; onPeek: (id: string |
     if (glow.current) glow.current.intensity = THREE.MathUtils.damp(glow.current.intensity, state === "open" ? 0.35 : 0, 3, dt)
   })
   const press = (k: string) => {
-    if (state === "open") return
+    if (state === "open" || state === "err") return
     if (k === "C") return setEntry("")
     if (k === "OK") {
       if (entry === CODE) {
         setState("open")
         findEgg("safe")
+        findFragment(0)
         // le levier bascule, la porte pivote, puis on plonge dans le coffre
-        window.setTimeout(() => {
+        diveTimer.current = window.setTimeout(() => {
           if (fx.peek === "safe") onPeek("safe-in")
         }, 1900)
       } else setState("err")
@@ -702,8 +494,6 @@ export function Safe({ position, onPeek }: { position: V3; onPeek: (id: string |
   const D = 0.46 // profondeur (x)
   const T = 0.045 // épaisseur des parois
   const F = 0.04 // hauteur des pieds
-  const R = 0.018 // arrondi des arêtes
-  const GREEN = "#26342e"
   const BRASS = { color: "#c9a64a", metalness: 0.85, roughness: 0.3 }
   const iy = F + T // plancher intérieur
   const ih = H - T * 2
@@ -714,52 +504,38 @@ export function Safe({ position, onPeek }: { position: V3; onPeek: (id: string |
       new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(-Math.sin(a), Math.cos(a), 0), new THREE.Vector3(Math.cos(a), Math.sin(a), 0))
     )
   }, [])
-  const slab = (size: V3, pos: V3) => (
-    <RoundedBox args={size} radius={R} smoothness={3} position={pos} castShadow receiveShadow>
-      <meshStandardMaterial color={GREEN} metalness={0.45} roughness={0.45} />
-    </RoundedBox>
-  )
   const toPeek = () => onPeek(openRef.current === "open" ? "safe-in" : "safe")
   return (
     <Outlined enabled={() => fx.idle && !fx.peek}>
       <group position={position}>
         <group {...clickable(toPeek)}>
-          {/* caisson : cinq parois arrondies */}
-          {slab([D, T, W], [0, F + T / 2, 0])}
-          {slab([D, T, W], [0, F + H - T / 2, 0])}
-          {slab([T, H, W], [-D / 2 + T / 2, F + H / 2, 0])}
-          {slab([D, H, T], [0, F + H / 2, -W / 2 + T / 2])}
-          {slab([D, H, T], [0, F + H / 2, W / 2 - T / 2])}
-          {/* petits pieds en laiton */}
-          {[-1, 1].flatMap((i) =>
-            [-1, 1].map((j) => (
-              <mesh key={`${i}${j}`} position={[i * (D / 2 - 0.05), F / 2, j * (W / 2 - 0.05)]} castShadow>
-                <cylinderGeometry args={[0.022, 0.016, F, 12]} />
-                <meshStandardMaterial {...BRASS} />
-              </mesh>
-            ))
-          )}
-          {/* intérieur : feutrine */}
-          <Box size={[D - T - 0.006, 0.006, W - T * 2]} color="#5a1a20" rough={1} position={[T / 2, iy + 0.003, 0]} />
-          <Box size={[0.006, ih, W - T * 2]} color="#4a161b" rough={1} position={[-D / 2 + T + 0.003, iy + ih / 2, 0]} />
-          {/* charnières */}
-          {[0.2, 0.8].map((f) => (
-            <mesh key={f} position={[D / 2 + 0.008, F + H * f, -W / 2 + 0.006]} castShadow>
-              <cylinderGeometry args={[0.013, 0.013, 0.07, 12]} />
-              <meshStandardMaterial {...BRASS} />
-            </mesh>
-          ))}
+          {/* caisson (modèle Gemini) : parois, pieds, feutrine, charnières */}
+          <SafeBody />
         </group>
         {/* clé USB et fiche du flag, posées sur la feutrine */}
-        {/* clé USB : corps, embout métallique et petit anneau, d'un seul tenant */}
-        <group position={[0.05, iy + 0.013, -0.12]} rotation={[0, 0.4, 0]}>
-          <Box size={[0.062, 0.013, 0.024]} color="#1c1c1f" rough={0.4} />
-          <Box size={[0.022, 0.008, 0.016]} color="#c8ccd2" metal={0.9} rough={0.25} position={[0.041, 0, 0]} />
-          <mesh position={[-0.036, 0, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.006, 0.0016, 6, 12]} />
-            <meshStandardMaterial color="#c8ccd2" metalness={0.9} roughness={0.25} />
-          </mesh>
-        </group>
+        {/* clé USB : on la prend (enquête 26-MB), elle ira sur le bloqueur d'écriture */}
+        {kase.usb === "none" && (
+          <Outlined enabled={() => fx.peek === "safe-in"}>
+            <group
+              {...clickable(
+                () =>
+                  setCase(
+                    { usb: "held" },
+                    {
+                      title: { fr: "Clé USB saisie", en: "USB key seized" },
+                      text: {
+                        fr: "Une preuve numérique ne s'ouvre jamais telle quelle : branchez-la sur le bloqueur d'écriture du bureau.",
+                        en: "Digital evidence is never opened as is: plug it into the write-blocker on the desk.",
+                      },
+                    }
+                  ),
+                () => fx.peek === "safe-in"
+              )}
+            >
+              <UsbStick position={[0.05, iy + 0.013, -0.12]} rotation={[0, 0.4, 0]} />
+            </group>
+          </Outlined>
+        )}
         <group position={[0.02, iy + 0.058, 0.04]} rotation={[0, Math.PI / 2, 0]} {...clickable(() => findEgg("safe"), () => state === "open")}>
           <mesh rotation={[-0.5, 0, 0]}>
             <planeGeometry args={[0.2, 0.133]} />
@@ -781,9 +557,7 @@ export function Safe({ position, onPeek }: { position: V3; onPeek: (id: string |
         {/* porte affleurante : charnières côté -z */}
         <group ref={door} position={[D / 2, F + H / 2, -W / 2 + 0.006]}>
           <group {...clickable(toPeek)}>
-            <RoundedBox args={[0.035, H - 0.012, dz]} radius={0.012} smoothness={3} position={[0.0175, 0, dz / 2]} castShadow>
-              <meshStandardMaterial color={GREEN} metalness={0.45} roughness={0.42} />
-            </RoundedBox>
+            <SafeDoor />
             {/* laque à filets dorés */}
             <mesh position={[0.0355, 0, dz / 2]} rotation={[0, Math.PI / 2, 0]}>
               <planeGeometry args={[dz - 0.02, H - 0.03]} />
@@ -864,8 +638,9 @@ const uvUniforms = {
   uOn: { value: 0 },
 }
 
+type UvKind = "shoe" | "finger" | "hand" | "text"
 const uvTextures: Record<string, THREE.Texture> = {}
-function uvTexture(kind: "shoe" | "finger" | "hand" | "text", text = "") {
+function uvTexture(kind: UvKind, text = "") {
   const key = kind + text
   if (uvTextures[key]) return uvTextures[key]
   const t =
@@ -922,10 +697,10 @@ function uvTexture(kind: "shoe" | "finger" | "hand" | "text", text = "") {
             }
           })
         : canvasTex(1024, 160, (c) => {
-            c.fillStyle = "#fff"
-            c.font = `600 84px ${SANS}`
-            c.fillText(text, 20, 110)
-          })
+              c.fillStyle = "#fff"
+              c.font = `600 84px ${SANS}`
+              c.fillText(text, 20, 110)
+            })
   uvTextures[key] = t
   return t
 }
@@ -962,7 +737,7 @@ function uvMaterial(map: THREE.Texture, color = "#7dffcf") {
   })
 }
 
-function UvDecal({ kind, text, size, position, rotation }: { kind: "shoe" | "finger" | "hand" | "text"; text?: string; size: [number, number]; position: V3; rotation: V3 }) {
+export function UvDecal({ kind, text, size, position, rotation }: { kind: UvKind; text?: string; size: [number, number]; position: V3; rotation: V3 }) {
   const mat = useMemo(() => uvMaterial(uvTexture(kind, text), kind === "finger" ? "#a8ffe0" : "#7dffcf"), [kind, text])
   useEffect(() => () => mat.dispose(), [mat])
   return (
@@ -1047,24 +822,7 @@ export function Duck({ position, rotation }: { position: V3; rotation: V3 }) {
         findEgg("duck")
       })}
     >
-      <mesh position={[0, 0.035, 0]} scale={[1.25, 0.85, 1]} castShadow>
-        <sphereGeometry args={[0.04, 18, 14]} />
-        <meshStandardMaterial color="#f5c518" roughness={0.35} />
-      </mesh>
-      <mesh position={[0.03, 0.085, 0]} castShadow>
-        <sphereGeometry args={[0.026, 16, 12]} />
-        <meshStandardMaterial color="#f5c518" roughness={0.35} />
-      </mesh>
-      <mesh position={[0.058, 0.08, 0]} rotation={[0, 0, -Math.PI / 2]} scale={[1, 1, 0.6]}>
-        <coneGeometry args={[0.012, 0.024, 10]} />
-        <meshStandardMaterial color="#f08a1a" roughness={0.4} />
-      </mesh>
-      {[-1, 1].map((k) => (
-        <mesh key={k} position={[0.043, 0.093, k * 0.014]}>
-          <sphereGeometry args={[0.0045, 8, 6]} />
-          <meshStandardMaterial color="#111" roughness={0.3} />
-        </mesh>
-      ))}
+      <RubberDuck />
     </group>
   )
 }
@@ -1101,15 +859,7 @@ export function Mug({ position }: { position: V3 }) {
         findEgg("mug")
       })}
     >
-      <Cyl r={0.045} h={0.11} color="#d8d4cc" position={[0, 0.055, 0]} />
-      <mesh position={[0.052, 0.06, 0]} rotation={[0, 0, Math.PI / 2]}>
-        <torusGeometry args={[0.025, 0.007, 8, 16, Math.PI]} />
-        <meshStandardMaterial color="#d8d4cc" roughness={0.6} />
-      </mesh>
-      <mesh position={[0, 0.105, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.04, 20]} />
-        <meshStandardMaterial color="#2a160b" roughness={0.2} />
-      </mesh>
+      <CoffeeMug />
       <group ref={puffs}>
         {[0, 1, 2, 3, 4].map((i) => (
           <mesh key={i} visible={false} raycast={() => null}>

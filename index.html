@@ -1,9 +1,4 @@
 <!doctype html>
-<!--
-  Lire le code source : bon réflexe.
-  Indice 1/4 : ORION
-  (sur le site : touche T, puis "indice ORION")
--->
 <html lang="fr" class="dark">
   <head>
     <meta charset="UTF-8" />
@@ -16,13 +11,21 @@
     <link rel="icon" href="/images/favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,600;1,400&display=swap"
-      rel="stylesheet"
-    />
+    <!-- polices chargées sans bloquer le premier affichage -->
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,600;1,400&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,600;1,400&display=swap" /></noscript>
+    <meta name="theme-color" content="#0c0d0f" />
+    <style>
+      html, body { background: #0c0d0f; }
+      .boot { position: fixed; inset: 0; display: grid; place-items: center; background: #0c0d0f; }
+      .boot > div { width: min(440px, calc(100vw - 32px)); }
+      .boot p { margin: 0; font: 500 11px/1 "IBM Plex Mono", ui-monospace, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: rgb(236 232 223 / 0.58); }
+      .boot i { display: block; margin-top: 12px; height: 238px; border: 1px solid rgb(236 232 223 / 0.13); background: rgb(255 255 255 / 0.02); }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- écran de chargement statique (affiché avant le JS, remplacé par React) -->
+    <div id="root"><div class="boot" aria-hidden="true"><div><p>Dossier 26-MB · acquisition</p><i></i></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

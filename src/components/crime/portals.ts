@@ -42,6 +42,10 @@ export const PEEKS: Record<string, PortalSpec> = {
   "safe-in": { w: 0.38, h: 0.3, margin: 1.15, design: 0, dom: false },
   case: { w: 0.66, h: 0.5, margin: 1.2, design: 0, dom: false },
   coat: { w: 0.75, h: 1.2, margin: 1.12, design: 0, dom: false },
+  // kit d'acquisition : on garde le portable dans le cadre pour voir l'acquisition
+  kit: { w: 1.85, h: 1.0, margin: 1.05, design: 0, dom: false },
+  registry: { w: 0.33, h: 0.47, margin: 1.12, design: 0, dom: false },
+  drawer: { w: 0.5, h: 0.32, margin: 1.1, design: 0, dom: false },
 }
 
 /** Toutes les surfaces sur lesquelles on peut coller du DOM, par clé d'ancre */
@@ -69,7 +73,11 @@ export const anchorRef = (id: string) => (m: THREE.Mesh | null) => {
 export function portalPixelSize(id: string, vw: number, vh: number) {
   const s = SURFACES[id]
   const aspect = s.w / s.h
-  const h = Math.min(vh, vw / aspect) / s.margin
+  const margin = s.margin * (vh < 520 ? 1.22 : 1)
+  let h = Math.min(vh, vw / aspect) / margin
+  // même règle que la caméra : en portrait, surface trop large → cadrée sur sa
+  // hauteur (zoom ×2,6 au plus), on la parcourt au doigt
+  if (vw < vh && aspect > (1.6 * vw) / vh) h = Math.min(vh / margin, (2.6 * vw) / (aspect * margin))
   return { w: Math.round(h * aspect), h: Math.round(h) }
 }
 

@@ -19,7 +19,8 @@ export interface ProjectItem {
   description: Localized
   tags: Localized<string[]>
   github?: string
-  internalLink?: string
+  /** rapport complet lisible dans le portable (appli Rapport) */
+  report?: boolean
 }
 
 export interface SkillGroup {
@@ -225,7 +226,7 @@ export const PROJECTS: ProjectItem[] = [
       fr: ["OSINT", "DFIR", "Azure AD"],
       en: ["OSINT", "DFIR", "Azure AD"],
     },
-    internalLink: "/investigations/epitech-leak-jan2026",
+    report: true,
   },
   {
     id: "hack-juice",

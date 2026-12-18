@@ -16,6 +16,13 @@ export default defineConfig({
   define: {
     __CV_SHA256__: JSON.stringify(cvSha256),
   },
+  build: {
+    rollupOptions: {
+      // n8ao (occlusion ambiante) est importé par l'index de @react-three/postprocessing
+      // mais jamais utilisé : on autorise rollup à l'écarter
+      treeshake: { moduleSideEffects: (id) => !id.includes("/node_modules/n8ao/") },
+    },
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
