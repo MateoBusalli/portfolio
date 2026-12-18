@@ -477,3 +477,54 @@
   animation: cs-egg-in 0.3s ease both;
   pointer-events: none;
 }
+
+/* ─── Téléphone : le portable en appli plein écran ─── */
+.cs-mobile-app {
+  position: fixed;
+  inset: 0;
+  z-index: 100; /* au-dessus des commandes de la scène (dock, consignes) */
+  display: flex;
+  flex-direction: column;
+  background: #0b0d14;
+  animation: cs-mobile-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.cs-mobile-app.is-closing { animation: cs-mobile-out 0.22s ease both; }
+.cs-mobile-app > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font: 600 14px/1 var(--f-sans);
+  color: var(--paper);
+}
+.cs-mobile-app > header button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+  font: 600 14px/1 var(--f-sans);
+  color: var(--paper);
+}
+.cs-mobile-app > .lap-compact { flex: 1; min-height: 0; }
+@keyframes cs-mobile-in { from { opacity: 0; transform: translateY(24px); } }
+@keyframes cs-mobile-out { to { opacity: 0; transform: translateY(24px); } }
+/* applis du portable dans une colonne étroite : grilles sur une colonne, marges serrées */
+.lap-compact .grid-cols-3 { grid-template-columns: minmax(0, 1fr) !important; }
+.lap-compact .grid-cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+.lap-compact article.bg-white { padding: 20px 18px !important; max-width: none !important; }
+.lap-compact .px-6 { padding-left: 10px !important; padding-right: 10px !important; }
+/* écrans tactiles : pas de raccourcis clavier affichés */
+@media (hover: none) and (pointer: coarse) {
+  .cs-kbd { display: none !important; }
+}
+/* iOS zoome la page sur un champ de moins de 16 px : terminal et formulaire de contact */
+@media (hover: none) and (pointer: coarse) {
+  .lap-compact input,
+  .portal-contact input,
+  .portal-contact textarea { font-size: 16px !important; }
+}

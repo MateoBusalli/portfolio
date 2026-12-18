@@ -33,7 +33,18 @@ const ACCENT: Record<ProjectItem["category"], string> = {
 }
 
 /* ═════════ Projets : galerie filtrable, puis fiche détaillée ═════════ */
-export function ProjectsApp({ filter, setFilter, onReport }: { filter: ProjectFilter; setFilter: (f: ProjectFilter) => void; onReport: () => void }) {
+export function ProjectsApp({
+  filter,
+  setFilter,
+  onReport,
+  compact = false,
+}: {
+  filter: ProjectFilter
+  setFilter: (f: ProjectFilter) => void
+  onReport: () => void
+  /** téléphone : catégories en onglets défilants, une seule colonne */
+  compact?: boolean
+}) {
   const { t } = useI18n()
   const [openId, setOpenId] = useState<string | null>(null)
   const list = useMemo(() => {
@@ -47,8 +58,30 @@ export function ProjectsApp({ filter, setFilter, onReport }: { filter: ProjectFi
   const count = (f: ProjectFilter) => (f === "all" ? PROJECTS.length : PROJECTS.filter((p) => p.category === f).length)
 
   return (
-    <div className="flex h-full min-h-0 text-white">
+    <div className={`flex h-full min-h-0 text-white ${compact ? "flex-col" : ""}`}>
+      {/* téléphone : catégories en onglets défilants en haut */}
+      {compact && (
+        <nav className="flex shrink-0 gap-2 overflow-x-auto border-b border-white/10 bg-black/25 px-3 py-2.5" style={{ scrollbarWidth: "none" }}>
+          {filters.map((f) => (
+            <button
+              key={f}
+              onClick={() => {
+                setFilter(f)
+                setOpenId(null)
+              }}
+              className={`flex shrink-0 items-center gap-2 rounded-full px-3.5 py-2 text-[14px] ${filter === f && !open ? "bg-white/15 text-white" : "bg-white/[0.05] text-white/70"}`}
+            >
+              <span style={{ color: f === "all" ? "#fff" : ACCENT[f] }}>
+                <CategoryGlyph cat={f} className="h-4 w-4" />
+              </span>
+              {f === "all" ? t({ fr: "Tous", en: "All" }) : t(CATEGORY_LABEL[f])}
+              <span className="text-[12px] text-white/40">{count(f)}</span>
+            </button>
+          ))}
+        </nav>
+      )}
       {/* barre latérale : catégories */}
+      {!compact && (
       <aside className="flex w-[196px] shrink-0 flex-col gap-1 border-r border-white/10 bg-black/25 p-3">
         <p className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/40">{t({ fr: "Catégories", en: "Categories" })}</p>
         {filters.map((f) => (
@@ -74,16 +107,17 @@ export function ProjectsApp({ filter, setFilter, onReport }: { filter: ProjectFi
           {t({ fr: "Cliquez sur un projet pour lire sa fiche.", en: "Click a project to read about it." })}
         </div>
       </aside>
+      )}
 
       {/* contenu : galerie ou fiche */}
       <section className="min-h-0 flex-1 overflow-y-auto" style={{ scrollbarWidth: "thin" }}>
         {!open ? (
-          <div className="p-5">
+          <div className={compact ? "p-4" : "p-5"}>
             <h2 className="text-[22px] font-semibold">{filter === "all" ? t({ fr: "Projets", en: "Projects" }) : t(CATEGORY_LABEL[filter])}</h2>
             <p className="mt-0.5 text-[13px] text-white/50">
               {list.length} {t({ fr: "projets", en: "projects" })}
             </p>
-            <div className="mt-4 grid grid-cols-3 gap-3">
+            <div className={`mt-4 grid gap-3 ${compact ? "grid-cols-1" : "grid-cols-3"}`}>
               {list.map((p) => (
                 <button
                   key={p.id}
@@ -112,7 +146,7 @@ export function ProjectsApp({ filter, setFilter, onReport }: { filter: ProjectFi
             </div>
           </div>
         ) : (
-          <article className="app-detail p-6">
+          <article className={`app-detail ${compact ? "p-4" : "p-6"}`}>
             <div className="flex items-center justify-between">
               <button tabIndex={-1} onClick={() => setOpenId(null)} className="rounded-md px-2 py-1 text-[13px] text-white/70 hover:bg-white/10 hover:text-white">
                 ‹ {t({ fr: "Tous les projets", en: "All projects" })}

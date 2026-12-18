@@ -51,7 +51,8 @@ function buildFs(lang: "fr" | "en"): Node {
 
 type Line = { id: number; node: React.ReactNode }
 
-export function LaptopDesktop() {
+/** compact : version téléphone (plein écran, sans démarrage, dock en bas) */
+export function LaptopDesktop({ compact = false }: { compact?: boolean }) {
   const { t, lang } = useI18n()
   const fs = useMemo(() => buildFs(lang), [lang])
   const [cwd, setCwd] = useState<string[]>([])
@@ -91,7 +92,7 @@ export function LaptopDesktop() {
      3 écran verrouillé → 4 connexion (mot de passe) → 5 déverrouillage
      → 6 bureau. Clic ou touche : on passe directement au bureau. */
   // on arrive pour lire une appli précise : pas de séquence de démarrage
-  const [phase, setPhase] = useState(() => (askedApp || window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 6 : 0))
+  const [phase, setPhase] = useState(() => (compact || askedApp || window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 6 : 0))
   const phaseRef = useRef(phase)
   phaseRef.current = phase
   const [dots, setDots] = useState(0)
@@ -611,6 +612,59 @@ export function LaptopDesktop() {
     { id: "cv", label: "CV", bg: "#f4f2ec", icon: <span className="text-[10px] font-bold text-[#c8352a]">CV</span> },
   ]
 
+  const terminalBody = (
+        <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 font-mono text-[13.5px] leading-[1.5]" style={{ scrollbarWidth: "thin" }}>
+          {lines.map((l) => (
+            <div key={l.id} className="whitespace-pre-wrap break-words">
+              {l.node}
+            </div>
+          ))}
+          <div className="flex">
+            {prompt(cwd)}
+            <input
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setVal(e.target.value)}
+              readOnly={!booted}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoComplete="off"
+              className="flex-1 bg-transparent text-white caret-[#8ae234] outline-none"
+              aria-label="Terminal"
+            />
+          </div>
+        </div>
+  )
+
+  // téléphone : une appli à la fois en plein écran, dock d'onglets en bas
+  if (compact) {
+    const active = win ?? "projects"
+    return (
+      <div className="lap-compact flex h-full w-full flex-col font-sans text-white" style={{ background: "#0b0d14" }}>
+        <div
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          style={{ background: active === "terminal" ? "rgba(48,10,36,0.96)" : active === "cv" ? "#3a3d44" : "rgba(22,24,32,0.97)" }}
+          onClick={() => active === "terminal" && inputRef.current?.focus({ preventScroll: true })}
+        >
+          {active === "projects" && <ProjectsApp compact filter={filter} setFilter={setFilter} onReport={() => setWin("report")} />}
+          {active === "report" && <ReportApp />}
+          {active === "cv" && <CvApp />}
+          {active === "terminal" && terminalBody}
+        </div>
+        <nav className="grid shrink-0 border-t border-white/10 bg-black/70" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))", paddingBottom: "env(safe-area-inset-bottom)" }}>
+          {apps.map((a) => (
+            <button key={a.id} onClick={() => setWin(a.id)} className={`flex flex-col items-center gap-1 py-2 text-[11px] ${active === a.id ? "text-white" : "text-white/55"}`}>
+              <span className={`grid h-8 w-8 place-items-center rounded-lg ${active === a.id ? "ring-2 ring-white/70" : ""}`} style={{ background: a.bg }}>
+                {a.icon}
+              </span>
+              <span className="max-w-full truncate px-1">{a.id === "report" ? t({ fr: "Rapport", en: "Report" }) : a.label}</span>
+            </button>
+          ))}
+        </nav>
+      </div>
+    )
+  }
+
   return (
     <div
       className="relative h-full w-full overflow-hidden font-sans text-white"
@@ -694,29 +748,7 @@ export function LaptopDesktop() {
         {win === "projects" && <ProjectsApp filter={filter} setFilter={setFilter} onReport={() => setWin("report")} />}
         {win === "report" && <ReportApp />}
         {win === "cv" && <CvApp />}
-        {win === "terminal" && (
-        <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 font-mono text-[13.5px] leading-[1.5]" style={{ scrollbarWidth: "thin" }}>
-          {lines.map((l) => (
-            <div key={l.id} className="whitespace-pre-wrap break-words">
-              {l.node}
-            </div>
-          ))}
-          <div className="flex">
-            {prompt(cwd)}
-            <input
-              ref={inputRef}
-              value={input}
-              onChange={(e) => setVal(e.target.value)}
-              readOnly={!booted}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoComplete="off"
-              className="flex-1 bg-transparent text-white caret-[#8ae234] outline-none"
-              aria-label="Terminal"
-            />
-          </div>
-        </div>
-        )}
+        {win === "terminal" && terminalBody}
       </div>
       )}
 

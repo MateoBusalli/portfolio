@@ -30,6 +30,7 @@ import { ClockBody, HourHand, MinuteHand } from "./ClockModel"
 import { BadgeHolder, lanyardGeometry, useLanyardTexture } from "./BadgeModel"
 import { AcqScreen, DeskDrawer, UsbStick } from "./CaseProps"
 import { Registry } from "./Registry"
+import { useCompact } from "./useCompact"
 import { WindowModel } from "./WindowModel"
 import { WindowTapeX } from "./WindowTape"
 import { TapePost } from "./TapePost"
@@ -423,6 +424,46 @@ function Hit({
         {children}
       </group>
     </Select>
+  )
+}
+
+/* Téléphone : une zone de toucher invisible (~40 cm) autour de chaque pièce du
+   registre. Le badge ou le téléphone font 10 à 15 px à l'écran : trop petits
+   pour un doigt. Matériau invisible : rien n'est dessiné, le toucher marche. */
+function TouchTargets({
+  focused,
+  onHover,
+  onSelect,
+}: {
+  focused: EvidenceId | null
+  onHover: (id: EvidenceId | null) => void
+  onSelect: (id: EvidenceId) => void
+}) {
+  const compact = useCompact()
+  if (!compact || focused) return null
+  return (
+    <group>
+      {EVIDENCE.map((ev) => (
+        <mesh
+          key={ev.id}
+          position={ev.at}
+          onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+            if (!fx.idle || fx.peek) return
+            e.stopPropagation()
+            onHover(ev.id)
+          }}
+          onPointerOut={() => onHover(null)}
+          onClick={(e: ThreeEvent<MouseEvent>) => {
+            if (!fx.idle || fx.peek || e.delta > 10) return
+            e.stopPropagation()
+            onSelect(ev.id)
+          }}
+        >
+          <sphereGeometry args={[ev.id === "enquete" ? 0.6 : 0.42, 12, 8]} />
+          <meshBasicMaterial visible={false} />
+        </mesh>
+      ))}
+    </group>
   )
 }
 
@@ -4020,17 +4061,18 @@ function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number |
     } else {
       const parallax = reduced ? 0 : 0.06
       const az = Math.PI / 4 + yaw.current + pointer.x * parallax + (1 - intro) * 1.3
-      // écran en portrait : vue plus plongeante (la pièce occupe la hauteur) et
-      // recul modéré, quitte à rogner les coins (on peut pivoter au doigt)
+      // écran en portrait : vue plus plongeante, assez de recul pour voir toute la
+      // largeur de la pièce, et visée plus haute pour la descendre sous le titre
       const portrait = aspect < 1
       const el = (portrait ? 0.78 : 0.6) + pitch.current - pointer.y * parallax * 0.5 + (1 - intro) * 0.5
-      const fit = portrait ? Math.pow(1.35 / aspect, 0.5) : Math.max(1, Math.pow(1.35 / aspect, 0.85))
+      const fit = portrait ? Math.pow(1.35 / aspect, 0.72) : Math.max(1, Math.pow(1.35 / aspect, 0.85))
       const r = 15.5 * fit * zoom.current * (1 + (1 - intro) * 0.9)
       wantUp.set(0, 1, 0)
-      wantLook.set(0, 0.45, -0.1)
+      const lookY = portrait ? 3.1 : 0.45
+      wantLook.set(0, lookY, -0.1)
       want.set(
         Math.cos(el) * Math.sin(az) * r,
-        0.45 + Math.sin(el) * r,
+        lookY + Math.sin(el) * r,
         -0.1 + Math.cos(el) * Math.cos(az) * r
       )
     }
@@ -4287,6 +4329,8 @@ function Diorama(props: CrimeSceneProps) {
       </Drop>
       {/* les poteaux posés, la rubalise se déroule de l'un à l'autre */}
       <Tape from={TAPE_A} to={TAPE_B} h={0.75} delay={2.95} />
+      {/* téléphone : grandes zones de toucher autour des pièces */}
+      <TouchTargets focused={focused} onHover={props.onHover} onSelect={props.onSelect} />
       {/* feuilles volantes : elles tombent en virevoltant une fois les meubles posés */}
       <Papers />
       {/* coupure de courant : la police scientifique passe inspecter */}

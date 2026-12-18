@@ -7,6 +7,7 @@ import { EVIDENCE, type EvidenceId } from "@/components/crime/evidence"
 import { CABINET_COUNT } from "@/components/crime/cabinet"
 import { isFramed, isPortal } from "@/components/crime/portals"
 import { loadPortalViews, PortalSurface } from "@/components/crime/PortalSurface"
+import { touchText, useCompact } from "@/components/crime/useCompact"
 import { useCase } from "@/components/crime/investigation"
 import { BlackoutFx, CaseHud, CaseToast, Dock, EggToast, EvidencePages, EvidenceTag, Key, Loader, OverviewHud, SceneControls } from "@/components/crime/SceneHud"
 import { findEgg, fx, powerOff, startBlackout } from "@/components/crime/eggs"
@@ -17,6 +18,7 @@ import "@/components/crime/scene.css"
 type View = { id: EvidenceId; kind: "portal" | "scene" | "sheet" }
 
 const CrimeScene = lazy(() => import("@/components/crime/CrimeScene"))
+const MobileLaptop = lazy(() => loadPortalViews().then((m) => ({ default: m.LaptopDesktop })))
 
 function hasWebGL() {
   try {
@@ -35,6 +37,7 @@ export function CrimeScenePage() {
   const [hovered, setHovered] = useState<EvidenceId | null>(null)
   /** gros plan hors registre (coffre-fort) */
   const [peek, setPeek] = useState<string | null>(null)
+  const compact = useCompact()
   const kase = useCase()
   const peekRef = useRef<string | null>(null)
   peekRef.current = peek
@@ -410,7 +413,8 @@ export function CrimeScenePage() {
             </div>
           </div>
           <p className="cs-hint">
-            {peek === "safe"
+            {touchText(
+              peek === "safe"
               ? t({ fr: "Tapez le code à 4 chiffres (clavier ou touches), puis OK", en: "Enter the 4-digit code (keyboard or keypad), then OK" })
               : peek === "safe-in"
                 ? kase.usb === "none"
@@ -430,7 +434,9 @@ export function CrimeScenePage() {
                   : t({ fr: "Cadenas à 4 molettes : cliquez une molette pour la tourner. Le code ne se lit pas à l'œil nu", en: "4-wheel padlock: click a wheel to turn it. The code can't be read with the naked eye" })
               : peek === "coat"
                 ? t({ fr: "Un billet dépasse de la poche droite : cliquez-le pour le lire, recliquez pour le ranger", en: "A note sticks out of the right pocket: click to read it, click again to put it back" })
-                : t({ fr: "Cliquez le couvercle pour ouvrir ou fermer la mallette ; la lampe UV (lentille violette) pour la prendre, sa découpe pour la reposer", en: "Click the lid to open or close the case; the UV lamp (violet lens) to take it, its slot to put it back" })}
+                : t({ fr: "Cliquez le couvercle pour ouvrir ou fermer la mallette ; la lampe UV (lentille violette) pour la prendre, sa découpe pour la reposer", en: "Click the lid to open or close the case; the UV lamp (violet lens) to take it, its slot to put it back" }),
+              compact
+            )}
           </p>
           <div className="cs-dock-wrap">
             <div className="cs-dock">
@@ -446,7 +452,24 @@ export function CrimeScenePage() {
 
       {(view?.kind === "portal" || view?.kind === "scene") && (
         <>
-          {view.kind === "portal" && <PortalSurface id={view.id} closing={closing} />}
+          {view.kind === "portal" &&
+            (compact && view.id === "projets" ? (
+              // téléphone : le portable s'ouvre en appli plein écran, lisible au doigt
+              <div className={`cs-mobile-app ${closing ? "is-closing" : ""}`}>
+                <header>
+                  <button type="button" onClick={() => close()}>
+                    <CornerUpLeft className="h-4 w-4" />
+                    {t({ fr: "Retour", en: "Back" })}
+                  </button>
+                  <span>{t({ fr: "Ordinateur portable", en: "Laptop" })}</span>
+                </header>
+                <Suspense fallback={null}>
+                  <MobileLaptop compact />
+                </Suspense>
+              </div>
+            ) : (
+              <PortalSurface id={view.id} closing={closing} />
+            ))}
           <SceneControls
             current={view.id}
             closing={closing}

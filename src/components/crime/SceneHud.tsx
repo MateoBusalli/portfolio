@@ -7,6 +7,7 @@ import { useI18n } from "@/context/i18n"
 import { PROFILE } from "@/data/portfolio"
 import { EVIDENCE, evidenceById, type EvidenceId } from "./evidence"
 import { BLACKOUT_MS, EGG_COUNT, EGGS, foundEggs, type EggId } from "./eggs"
+import { touchText, useCompact } from "./useCompact"
 import { FRAGMENTS, IMAGE_HASH, caseState, fragCount, useCase, type CaseState } from "./investigation"
 
 const pad = (n: number) => String(n).padStart(2, "0")
@@ -230,6 +231,7 @@ export function SceneControls({
   onGoto: (id: EvidenceId) => void
 }) {
   const { t } = useI18n()
+  const compact = useCompact()
   const ev = evidenceById(current)
   return (
     <>
@@ -244,7 +246,7 @@ export function SceneControls({
       </div>
       {hint && (
         <p key={hint} className={`cs-hint ${closing ? "is-closing" : ""}`}>
-          {hint}
+          {touchText(hint, compact)}
         </p>
       )}
       <div className={`cs-dock-wrap ${closing ? "is-closing" : ""}`}>
