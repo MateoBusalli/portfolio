@@ -636,25 +636,24 @@ export function LaptopDesktop({ compact = false }: { compact?: boolean }) {
         </div>
   )
 
-  // téléphone : une appli à la fois en plein écran, dock d'onglets en bas
+  // téléphone : une appli à la fois sur tout l'écran du portable, dock d'onglets
+  // en bas, sans le terminal (pas de clavier physique)
   if (compact) {
-    const active = win ?? "projects"
+    const active = win && win !== "terminal" ? win : "projects"
     return (
       <div className="lap-compact flex h-full w-full flex-col font-sans text-white" style={{ background: "#0b0d14" }}>
         <div
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
-          style={{ background: active === "terminal" ? "rgba(48,10,36,0.96)" : active === "cv" ? "#3a3d44" : "rgba(22,24,32,0.97)" }}
-          onClick={() => active === "terminal" && inputRef.current?.focus({ preventScroll: true })}
+          style={{ background: active === "cv" ? "#3a3d44" : "rgba(22,24,32,0.97)" }}
         >
           {active === "projects" && <ProjectsApp compact filter={filter} setFilter={setFilter} onReport={() => setWin("report")} />}
           {active === "report" && <ReportApp />}
           {active === "cv" && <CvApp />}
-          {active === "terminal" && terminalBody}
         </div>
-        <nav className="grid shrink-0 border-t border-white/10 bg-black/70" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))", paddingBottom: "env(safe-area-inset-bottom)" }}>
-          {apps.map((a) => (
-            <button key={a.id} onClick={() => setWin(a.id)} className={`flex flex-col items-center gap-1 py-2 text-[11px] ${active === a.id ? "text-white" : "text-white/55"}`}>
-              <span className={`grid h-8 w-8 place-items-center rounded-lg ${active === a.id ? "ring-2 ring-white/70" : ""}`} style={{ background: a.bg }}>
+        <nav className="grid shrink-0 border-t border-white/10 bg-black/70" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
+          {apps.filter((a) => a.id !== "terminal").map((a) => (
+            <button key={a.id} onClick={() => setWin(a.id)} className={`flex items-center justify-center gap-2 py-1.5 text-[12px] ${active === a.id ? "text-white" : "text-white/55"}`}>
+              <span className={`grid h-6 w-6 place-items-center rounded-md ${active === a.id ? "ring-2 ring-white/70" : ""}`} style={{ background: a.bg }}>
                 {a.icon}
               </span>
               <span className="max-w-full truncate px-1">{a.id === "report" ? t({ fr: "Rapport", en: "Report" }) : a.label}</span>

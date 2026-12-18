@@ -478,41 +478,7 @@
   pointer-events: none;
 }
 
-/* ─── Téléphone : le portable en appli plein écran ─── */
-.cs-mobile-app {
-  position: fixed;
-  inset: 0;
-  z-index: 100; /* au-dessus des commandes de la scène (dock, consignes) */
-  display: flex;
-  flex-direction: column;
-  background: #0b0d14;
-  animation: cs-mobile-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.cs-mobile-app.is-closing { animation: cs-mobile-out 0.22s ease both; }
-.cs-mobile-app > header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-  font: 600 14px/1 var(--f-sans);
-  color: var(--paper);
-}
-.cs-mobile-app > header button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--line-2);
-  border-radius: 2px;
-  font: 600 14px/1 var(--f-sans);
-  color: var(--paper);
-}
-.cs-mobile-app > .lap-compact { flex: 1; min-height: 0; }
-@keyframes cs-mobile-in { from { opacity: 0; transform: translateY(24px); } }
-@keyframes cs-mobile-out { to { opacity: 0; transform: translateY(24px); } }
+/* ─── Téléphone : écran du portable en mise en page compacte ─── */
 /* applis du portable dans une colonne étroite : grilles sur une colonne, marges serrées */
 .lap-compact .grid-cols-3 { grid-template-columns: minmax(0, 1fr) !important; }
 .lap-compact .grid-cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }

@@ -61,7 +61,7 @@ export function ProjectsApp({
     <div className={`flex h-full min-h-0 text-white ${compact ? "flex-col" : ""}`}>
       {/* téléphone : catégories en onglets défilants en haut */}
       {compact && (
-        <nav className="flex shrink-0 gap-2 overflow-x-auto border-b border-white/10 bg-black/25 px-3 py-2.5" style={{ scrollbarWidth: "none" }}>
+        <nav className="flex shrink-0 gap-2 overflow-x-auto border-b border-white/10 bg-black/25 px-3 py-2" style={{ scrollbarWidth: "none" }}>
           {filters.map((f) => (
             <button
               key={f}
@@ -69,7 +69,7 @@ export function ProjectsApp({
                 setFilter(f)
                 setOpenId(null)
               }}
-              className={`flex shrink-0 items-center gap-2 rounded-full px-3.5 py-2 text-[14px] ${filter === f && !open ? "bg-white/15 text-white" : "bg-white/[0.05] text-white/70"}`}
+              className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-[14px] ${filter === f && !open ? "bg-white/15 text-white" : "bg-white/[0.05] text-white/70"}`}
             >
               <span style={{ color: f === "all" ? "#fff" : ACCENT[f] }}>
                 <CategoryGlyph cat={f} className="h-4 w-4" />
@@ -112,12 +112,16 @@ export function ProjectsApp({
       {/* contenu : galerie ou fiche */}
       <section className="min-h-0 flex-1 overflow-y-auto" style={{ scrollbarWidth: "thin" }}>
         {!open ? (
-          <div className={compact ? "p-4" : "p-5"}>
-            <h2 className="text-[22px] font-semibold">{filter === "all" ? t({ fr: "Projets", en: "Projects" }) : t(CATEGORY_LABEL[filter])}</h2>
-            <p className="mt-0.5 text-[13px] text-white/50">
-              {list.length} {t({ fr: "projets", en: "projects" })}
-            </p>
-            <div className={`mt-4 grid gap-3 ${compact ? "grid-cols-1" : "grid-cols-3"}`}>
+          <div className={compact ? "p-3" : "p-5"}>
+            {!compact && (
+              <>
+                <h2 className="text-[22px] font-semibold">{filter === "all" ? t({ fr: "Projets", en: "Projects" }) : t(CATEGORY_LABEL[filter])}</h2>
+                <p className="mt-0.5 text-[13px] text-white/50">
+                  {list.length} {t({ fr: "projets", en: "projects" })}
+                </p>
+              </>
+            )}
+            <div className={`grid gap-3 ${compact ? "grid-cols-1" : "mt-4 grid-cols-3"}`}>
               {list.map((p) => (
                 <button
                   key={p.id}

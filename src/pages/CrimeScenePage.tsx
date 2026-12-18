@@ -18,7 +18,6 @@ import "@/components/crime/scene.css"
 type View = { id: EvidenceId; kind: "portal" | "scene" | "sheet" }
 
 const CrimeScene = lazy(() => import("@/components/crime/CrimeScene"))
-const MobileLaptop = lazy(() => loadPortalViews().then((m) => ({ default: m.LaptopDesktop })))
 
 function hasWebGL() {
   try {
@@ -462,24 +461,7 @@ export function CrimeScenePage() {
 
       {(view?.kind === "portal" || view?.kind === "scene") && (
         <>
-          {view.kind === "portal" &&
-            (compact && view.id === "projets" ? (
-              // téléphone : le portable s'ouvre en appli plein écran, lisible au doigt
-              <div className={`cs-mobile-app ${closing ? "is-closing" : ""}`}>
-                <header>
-                  <button type="button" onClick={() => close()}>
-                    <CornerUpLeft className="h-4 w-4" />
-                    {t({ fr: "Retour", en: "Back" })}
-                  </button>
-                  <span>{t({ fr: "Ordinateur portable", en: "Laptop" })}</span>
-                </header>
-                <Suspense fallback={null}>
-                  <MobileLaptop compact />
-                </Suspense>
-              </div>
-            ) : (
-              <PortalSurface id={view.id} closing={closing} />
-            ))}
+          {view.kind === "portal" && <PortalSurface id={view.id} closing={closing} />}
           <SceneControls
             current={view.id}
             closing={closing}

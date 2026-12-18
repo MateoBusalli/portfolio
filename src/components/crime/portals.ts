@@ -75,9 +75,10 @@ export function portalPixelSize(id: string, vw: number, vh: number) {
   const aspect = s.w / s.h
   const margin = s.margin * (vh < 520 ? 1.22 : 1)
   let h = Math.min(vh, vw / aspect) / margin
-  // même règle que la caméra : en portrait, surface trop large → cadrée sur sa
-  // hauteur (zoom ×2,6 au plus), on la parcourt au doigt
-  if (vw < vh && aspect > (1.6 * vw) / vh) h = Math.min(vh / margin, (2.6 * vw) / (aspect * margin))
+  // même règle que la caméra : en portrait, seule une page à lire (dossier ouvert)
+  // est zoomée (×1,5 au plus) et se parcourt au doigt ; le reste tient en largeur
+  const reading = id === "folder-read" || id === "board-read"
+  if (vw < vh && reading && aspect > (1.5 * vw) / vh) h = Math.min(vh / margin, (1.5 * vw) / (aspect * margin))
   return { w: Math.round(h * aspect), h: Math.round(h) }
 }
 
