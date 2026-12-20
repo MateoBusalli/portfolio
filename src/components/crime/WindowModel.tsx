@@ -494,10 +494,11 @@ export function WindowModel({
     const grimeTex = createGlassGrimeTexture()
 
     const paintMat = new THREE.MeshStandardMaterial({
-      color: "#ffffff",
+      // peinture mate, légèrement cassée : un blanc pur brillant virait au plastique sous les gyrophares
+      color: "#e4e0d6",
       map: woodPaintTex,
-      roughness: 0.55,
-      metalness: 0.03,
+      roughness: 0.86,
+      metalness: 0,
     })
 
     const chipWoodMat = new THREE.MeshStandardMaterial({

@@ -53,8 +53,8 @@ export const EGGS: Record<EggId, { title: Localized; text: Localized; silent?: b
     text: { fr: "Café froid depuis 03:14. L'enquêteur avait d'autres priorités.", en: "Cold since 03:14. The investigator had other priorities." },
   },
   window: {
-    title: { fr: "Radio de police", en: "Police radio" },
-    text: { fr: "« Ici la 26, périmètre bouclé, l'enquêteur numérique est sur place. »", en: "“Unit 26, perimeter secured, the digital investigator is on site.”" },
+    title: { fr: "Par la fenêtre", en: "Through the window" },
+    text: { fr: "Dehors, la rue est bouclée. Il pleut sur les voitures banalisées.", en: "Outside, the street is sealed off. Rain falls on the unmarked cars." },
   },
   duck: {
     silent: true,

@@ -1375,6 +1375,65 @@ export function BackWall() {
 
 /* ─── LeftWall ────────────────────────────────────────────── */
 
+/* Mur de la fenêtre percé à l'endroit de la vitre (on voit la rue au travers) :
+   quatre blocs autour de l'ouverture, textures placées comme sur le mur plein.
+   Repère du mur : centré en y (posé à 1,6 m), z de -3 à 3. */
+const WIN_OPENING = { z0: -0.09, z1: 1.29, y0: 1.085 - 1.6, y1: 2.215 - 1.6 }
+function buildHoledWall(): THREE.BufferGeometry[] {
+  const T = 0.12
+  const H = 3.2
+  const W = 6
+  // correspondance position → uv de chaque face du mur plein, reprise sur les blocs
+  const full = new THREE.BoxGeometry(T, H, W)
+  const fit = (axis: "y" | "z", comp: 0 | 1, face: number) => {
+    const g = full.groups[face]
+    const pos = full.attributes.position
+    const uv = full.attributes.uv
+    const idx = full.index!
+    const a = idx.getX(g.start)
+    const b = idx.getX(g.start + 1)
+    const pa = axis === "y" ? pos.getY(a) : pos.getZ(a)
+    const pb = axis === "y" ? pos.getY(b) : pos.getZ(b)
+    const ua = comp === 0 ? uv.getX(a) : uv.getY(a)
+    const ub = comp === 0 ? uv.getX(b) : uv.getY(b)
+    if (Math.abs(pb - pa) < 1e-6) return null
+    const k = (ub - ua) / (pb - pa)
+    return (v: number) => ua + (v - pa) * k
+  }
+  const maps = [0, 1].map((face) => ({
+    u: fit("z", 0, face) ?? fit("y", 0, face)!,
+    uAxis: fit("z", 0, face) ? ("z" as const) : ("y" as const),
+    v: fit("y", 1, face) ?? fit("z", 1, face)!,
+    vAxis: fit("y", 1, face) ? ("y" as const) : ("z" as const),
+  }))
+  full.dispose()
+  const { z0, z1, y0, y1 } = WIN_OPENING
+  const blocks: [number, number, number, number][] = [
+    [-W / 2, z0, -H / 2, H / 2], // à gauche de la fenêtre (vu de la pièce : z négatifs)
+    [z1, W / 2, -H / 2, H / 2],
+    [z0, z1, -H / 2, y0], // allège
+    [z0, z1, y1, H / 2], // linteau
+  ]
+  return blocks.map(([za, zb, ya, yb]) => {
+    const g = new THREE.BoxGeometry(T, yb - ya, zb - za).translate(0, (ya + yb) / 2, (za + zb) / 2)
+    const pos = g.attributes.position
+    const uv = g.attributes.uv
+    // faces intérieure (+x) et extérieure (-x) : même placement que le mur plein
+    for (let f = 0; f < 2; f++) {
+      const grp = g.groups[f]
+      const m = maps[f]
+      for (let i = grp.start; i < grp.start + grp.count; i++) {
+        const vi = g.index!.getX(i)
+        const pu = m.uAxis === "z" ? pos.getZ(vi) : pos.getY(vi)
+        const pv = m.vAxis === "y" ? pos.getY(vi) : pos.getZ(vi)
+        uv.setXY(vi, m.u(pu), m.v(pv))
+      }
+    }
+    uv.needsUpdate = true
+    return g
+  })
+}
+
 export function LeftWall() {
   const res = useMemo(() => {
     const { colorTex, roughTex } = createWallPlasterTextures({
@@ -1384,7 +1443,7 @@ export function LeftWall() {
     })
     const outlet = createOutletAssets()
 
-    const wallGeo = new THREE.BoxGeometry(0.12, 3.2, 6)
+    const wallGeos = buildHoledWall()
     // Offset by 0.2 mm vs BackWall trim to prevent corner z-fighting at (-3, y, -3)
     const skirtingGeo = buildSkirtingGeometry(6, 0.0198)
     const crownGeo = buildCrownGeometry(6, 0.0258)
@@ -1421,7 +1480,7 @@ export function LeftWall() {
     })
 
     const dispose = () => {
-      wallGeo.dispose()
+      wallGeos.forEach((g) => g.dispose())
       skirtingGeo.dispose()
       crownGeo.dispose()
       frontMat.dispose()
@@ -1434,7 +1493,7 @@ export function LeftWall() {
     }
 
     return {
-      wallGeo,
+      wallGeos,
       skirtingGeo,
       crownGeo,
       wallMats,
@@ -1450,13 +1509,9 @@ export function LeftWall() {
   return (
     <group>
       {/* Main plaster wall slab: inner face x = 0, thickness to x = -0.12, castShadow FALSE */}
-      <mesh
-        geometry={res.wallGeo}
-        material={res.wallMats}
-        position={[-0.06, 1.6, 0]}
-        castShadow={false}
-        receiveShadow
-      />
+      {res.wallGeos.map((g, i) => (
+        <mesh key={i} geometry={g} material={res.wallMats} position={[-0.06, 1.6, 0]} castShadow={false} receiveShadow />
+      ))}
 
       {/* Profiled wooden skirting board along bottom (protruding to x ~ 0.02) */}
       <mesh

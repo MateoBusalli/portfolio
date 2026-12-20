@@ -38,6 +38,9 @@ import { BackWall, buildFloorBoards, LeftWall } from "./RoomShell"
 import { NamePlate } from "./NamePlate"
 import { PaperSheet } from "./SmallProps"
 import { USB_PIN, caseState, setCase, useCase } from "./investigation"
+import { StreetScene, WindowTrip } from "./Street"
+import { BEACON_SPEED, VAN_TO_WINDOW, VEHICLE_PHASES, lookingOut, tripActive } from "./trip"
+import { useQuality } from "./quality"
 import { cabinetFolders, folderDoc, INVESTIGATION_FOLDER, investigationDoc, type CabinetFolder, type FolderDoc } from "./cabinet"
 import {
   badgeBackInfoTexture,
@@ -2570,6 +2573,7 @@ const RAIN_FRAG = /* glsl */ `
   uniform float uTime;
   uniform float uFlashL;
   uniform float uFlashR;
+  uniform float uDim;
   varying vec2 vUv;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   // gouttes immobiles : une par cellule, position et taille aléatoires
@@ -2608,7 +2612,7 @@ const RAIN_FRAG = /* glsl */ `
     float flash = mix(uFlashL, uFlashR, step(0.5, vUv.x));
     // bleu nuit, discret : elles ne font que capter la lumière de la rampe
     vec3 col = vec3(0.16, 0.3, 0.75) * d * (0.08 + 0.55 * flash);
-    gl_FragColor = vec4(col, 1.0);
+    gl_FragColor = vec4(col * uDim, 1.0);
   }
 `
 function RainOnGlass({
@@ -2623,7 +2627,7 @@ function RainOnGlass({
   const mat = useMemo(
     () =>
       new THREE.ShaderMaterial({
-        uniforms: { uTime: { value: 0 }, uFlashL: { value: 0 }, uFlashR: { value: 0 } },
+        uniforms: { uTime: { value: 0 }, uFlashL: { value: 0 }, uFlashR: { value: 0 }, uDim: { value: 1 } },
         vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
         fragmentShader: RAIN_FRAG,
         transparent: true,
@@ -2636,6 +2640,8 @@ function RainOnGlass({
   useEffect(() => () => mat.dispose(), [mat])
   useFrame(({ clock }) => {
     if (!reduced) mat.uniforms.uTime.value = clock.elapsedTime
+    // le nez contre la vitre : les gouttes passeraient pour de gros flocons
+    mat.uniforms.uDim.value = THREE.MathUtils.damp(mat.uniforms.uDim.value, lookingOut() ? 0.3 : 1, 4, 1 / 60)
     mat.uniforms.uFlashL.value = Math.min(1, (glassL.current?.emissiveIntensity ?? 0) / 1.2)
     mat.uniforms.uFlashR.value = Math.min(1, (glassR.current?.emissiveIntensity ?? 0) / 1.2)
   })
@@ -2646,7 +2652,7 @@ function RainOnGlass({
   )
 }
 
-function Window({ reduced }: { reduced: boolean }) {
+function Window({ reduced, onPeek }: { reduced: boolean; onPeek: (id: string | null) => void }) {
   /* Voiture de police garée dans la rue, devant la fenêtre. Les deux
      feux de la rampe (gauche / droite) ne sont jamais allumés ensemble :
      une seule lampe à ombres saute d'une position à l'autre. Sa lumière
@@ -2676,12 +2682,29 @@ function Window({ reduced }: { reduced: boolean }) {
   useEffect(() => {
     if (beam.current && tgt.current) beam.current.target = tgt.current
   }, [])
+  // expérience complète : vitre teintée transparente, on voit la rue derrière ;
+  // mode léger : vitre sombre comme avant (rien derrière)
+  const q = useQuality()
+  useEffect(() => {
+    for (const m of [glassL.current, glassR.current]) {
+      if (!m) continue
+      m.transparent = q === "full"
+      m.opacity = q === "full" ? 0.28 : 1
+      m.depthWrite = q !== "full"
+      m.needsUpdate = true
+    }
+  }, [q])
   useFrame(({ clock }) => {
     const t = clock.elapsedTime
-    const u = t % 0.42
+    // même rythme que le fourgon garé en bas (StreetScene) : ses stroboscopes en
+    // triples éclats, et le faisceau de son gyrophare quand il balaie notre fenêtre
+    const u = (t + VEHICLE_PHASES[0]) % 0.42
     const l = reduced ? 0.35 : flash3(u)
     const r = reduced ? 0 : flash3(u - 0.21)
-    const on = Math.max(l, r) * (1 + fx.b * 1.3)
+    const sweep = reduced ? 0 : Math.pow(Math.max(0, Math.cos((t + VEHICLE_PHASES[0]) * BEACON_SPEED - VAN_TO_WINDOW)), 12)
+    // le nez à la vitre : la lampe factice, juste devant, brûlerait le cadre (effet plastique)
+    const near = lookingOut() ? 0.25 : 1
+    const on = Math.max(l, r, sweep * 0.8) * (1 + fx.b * 1.3) * near
     const side = u < 0.21 ? -1 : 1
     if (beam.current) {
       // feu gauche ou droit de la rampe (dans la rue, à 2,5 m du mur)
@@ -2700,11 +2723,15 @@ function Window({ reduced }: { reduced: boolean }) {
       bounce.current.position.x = -side * 0.35
       bounce.current.intensity = 6 * on
     }
-    if (glassL.current) glassL.current.emissiveIntensity = 0.06 + 1.5 * (l + 0.5 * r)
-    if (glassR.current) glassR.current.emissiveIntensity = 0.06 + 1.5 * (r + 0.5 * l)
+    // regard par la fenêtre : la vitre ne se teinte presque plus (on voit la rue)
+    const tint = lookingOut() ? 0.12 : 1
+    if (glassL.current) glassL.current.emissiveIntensity = (0.06 + 1.5 * (l + 0.5 * r)) * tint
+    if (glassR.current) glassR.current.emissiveIntensity = (0.06 + 1.5 * (r + 0.5 * l)) * tint
   })
   return (
-    <group position={[0.02, 1.65, 0.6]} rotation={[0, Math.PI / 2, 0]} {...clickable(() => findEgg("window"))}>
+    // clic : on s'approche du bord de la vitre et on regarde la rue (Street.tsx) ;
+    // mouvements réduits : simple message
+    <group position={[0.02, 1.65, 0.6]} rotation={[0, Math.PI / 2, 0]} {...clickable(() => (reduced ? findEgg("window") : onPeek("street")))}>
       {/* cadre, vitres (qui s'allument), appui et store en partie cassé : modèle Gemini */}
       <WindowModel glassL={glassL} glassR={glassR} />
       {/* pluie sur la vitre : gouttes accrochées et gouttes qui coulent */}
@@ -4017,6 +4044,8 @@ function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number |
   }, [gl])
 
   useFrame(({ clock, pointer }, dt) => {
+    // regard par la fenêtre : la caméra est menée par WindowTrip
+    if (tripActive()) return
     const t = clock.elapsedTime
     const intro = reduced ? 1 : easeInOutCubic(clamp01((t - t0.current - 0.2) / 3.2))
     const aspect = size.width / size.height
@@ -4202,6 +4231,8 @@ function Dust({ count }: { count: number }) {
   }, [geo, mat])
   useFrame(({ clock }) => {
     if (!reduced) mat.uniforms.uTime.value = clock.elapsedTime
+    // regard par la fenêtre : les poussières passeraient en grosses taches devant l'œil
+    mat.visible = !lookingOut()
   })
   return <points geometry={geo} material={mat} position={[0, 0, 0]} raycast={() => null} />
 }
@@ -4246,8 +4277,13 @@ function Diorama(props: CrimeSceneProps) {
   const baseGlow = useMemo(() => baseGlowTexture(), [])
   const progress = useProgress(0, 1.2)
 
+  // halo bleu sous le socle : il dépasse sous la fenêtre quand on regarde dehors
+  const glowPlane = useRef<THREE.Mesh>(null)
+  const plinth = useRef<THREE.Group>(null)
   useFrame(({ clock }) => {
     if (base.current) base.current.position.y = -(1 - easeOutCubic(progress(clock.elapsedTime))) * 6
+    if (glowPlane.current) glowPlane.current.visible = !lookingOut()
+    if (plinth.current) plinth.current.visible = !lookingOut()
   })
 
   const hit = (id: EvidenceId, node: React.ReactNode) => (
@@ -4261,17 +4297,20 @@ function Diorama(props: CrimeSceneProps) {
       {/* socle */}
       {/* corps laqué, liserés métal en haut et en bas, retrait sombre qui le
           fait flotter, halo bleu diffus au sol au lieu d'un trait */}
+      {/* masqué quand on regarde par la fenêtre : il dépasse sous la vitre */}
+      <group ref={plinth}>
       <Box size={[6.9, 0.5, 6.9]} color="#171a21" rough={0.45} metal={0.25} position={[0, -0.26, 0]} />
       <Box size={[6.95, 0.028, 6.95]} color="#6b717c" rough={0.3} metal={0.75} position={[0, -0.03, 0]} />
       <Box size={[6.95, 0.028, 6.95]} color="#6b717c" rough={0.3} metal={0.75} position={[0, -0.49, 0]} />
       <Box size={[6.55, 0.09, 6.55]} color="#07080b" rough={0.8} position={[0, -0.55, 0]} shadow={false} />
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.594, 0]} raycast={() => null}>
+      <mesh ref={glowPlane} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.594, 0]} raycast={() => null}>
         <planeGeometry args={[9.4, 9.4]} />
         <meshBasicMaterial map={baseGlow} transparent opacity={0.32} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
       </mesh>
       {/* plaque de laiton vissée sur la façade */}
       <group position={[0, -0.26, 3.45]}>
         <NamePlate engraving={plaque} />
+      </group>
       </group>
       <Floor />
 
@@ -4304,7 +4343,7 @@ function Diorama(props: CrimeSceneProps) {
       <Hinge delay={1.2} span="z" position={[-3, 0, 0]}>
         {/* pas d'ombre portée : la lumière de la rue « passe » par la fenêtre */}
         <LeftWall />
-        <Window reduced={reduced} />
+        <Window reduced={reduced} onPeek={props.onPeek} />
       </Hinge>
 
       {/* mobilier et pièces */}
@@ -4393,6 +4432,9 @@ function Diorama(props: CrimeSceneProps) {
         />
       ))}
       <UVScan focused={focused} />
+      {/* la rue derrière la fenêtre (expérience complète) et le regard par la fenêtre */}
+      <StreetScene />
+      <WindowTrip peek={props.peek} />
       {/* moins de particules sur téléphone : à cette taille d'écran elles grésillent */}
       <Dust count={isCompact() ? 30 : 70} />
     </group>

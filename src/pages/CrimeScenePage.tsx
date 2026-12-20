@@ -424,6 +424,8 @@ export function CrimeScenePage() {
                     ? t({ fr: "Clé USB chiffrée", en: "Encrypted USB key" })
                   : peek === "drawer"
                     ? t({ fr: "Tiroir du bureau", en: "Desk drawer" })
+                  : peek === "street"
+                    ? t({ fr: "Par la fenêtre", en: "Through the window" })
                   : peek === "coat"
                     ? t({ fr: "Portemanteau", en: "Coat rack" })
                     : t({ fr: "Mallette DFIR", en: "DFIR kit" })}
@@ -458,6 +460,10 @@ export function CrimeScenePage() {
                 ? kase.drawer
                   ? t({ fr: "Tiroir ouvert : un carnet, un téléphone jetable, un reçu d'hôtel", en: "Drawer open: a notebook, a burner phone, a hotel receipt" })
                   : t({ fr: "Cadenas à 4 molettes : cliquez une molette pour la tourner. Le code n'est écrit nulle part sur ce bureau", en: "4-wheel padlock: click a wheel to turn it. The code isn't written anywhere on this desk" })
+              : peek === "street"
+                ? compact
+                  ? t({ fr: "Glissez le doigt pour regarder la rue : en bas, à gauche, à droite", en: "Drag your finger to look at the street: down, left, right" })
+                  : t({ fr: "Bougez la souris pour regarder la rue : en bas, à gauche, à droite", en: "Move the mouse to look at the street: down, left, right" })
               : peek === "coat"
                 ? t({ fr: "Un billet dépasse de la poche droite : cliquez-le pour le lire, recliquez pour le ranger", en: "A note sticks out of the right pocket: click to read it, click again to put it back" })
                 : t({ fr: "Cliquez le couvercle pour ouvrir ou fermer la mallette ; la lampe UV (lentille violette) pour la prendre, sa découpe pour la reposer", en: "Click the lid to open or close the case; the UV lamp (violet lens) to take it, its slot to put it back" }),
