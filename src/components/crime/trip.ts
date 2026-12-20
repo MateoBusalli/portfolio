@@ -63,7 +63,8 @@ export const BEACON_SPEED = Math.PI * 4.6
 /** décalage d'horloge de chaque véhicule (fourgon, voiture, voiture) */
 export const VEHICLE_PHASES = [0, 0.37, 0.61] as const
 /** fourgon (le plus proche de la fenêtre) : position au sol et cap, repère de la maquette */
-export const VAN = { x: STREET.x + 1.9, z: 7.5, rotY: Math.PI / 2 + 0.05, roofY: 1.95 }
+/** sur la voie d'en face (côté des immeubles d'en face), garé dans le sens de la circulation */
+export const VAN = { x: STREET.x - 1.9, z: 7.5, rotY: -Math.PI / 2 + 0.05, roofY: 1.95 }
 /** angle du faisceau du fourgon (repère du véhicule) quand il pointe vers notre fenêtre */
 export const VAN_TO_WINDOW = (() => {
   const wx = WINDOW.x - VAN.x

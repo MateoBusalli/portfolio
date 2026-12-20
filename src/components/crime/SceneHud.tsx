@@ -6,7 +6,7 @@ import { ArrowLeft, ArrowRight, CornerUpLeft } from "lucide-react"
 import { useI18n } from "@/context/i18n"
 import { PROFILE } from "@/data/portfolio"
 import { EVIDENCE, evidenceById, type EvidenceId } from "./evidence"
-import { BLACKOUT_MS, EGG_COUNT, EGGS, foundEggs, type EggId } from "./eggs"
+import { BLACKOUT_MS, EGG_COUNT, foundEggs } from "./eggs"
 import { touchText, useCompact } from "./useCompact"
 import { FRAGMENTS, IMAGE_HASH, caseState, fragCount, useCase, type CaseState } from "./investigation"
 import { setQuality, useQuality } from "./quality"
@@ -360,54 +360,6 @@ export function EggCounter() {
     <span className="cs-kicker text-[var(--faint)]">
       Easter eggs {String(n).padStart(2, "0")}/{String(EGG_COUNT).padStart(2, "0")}
     </span>
-  )
-}
-
-export function EggToast() {
-  const { t } = useI18n()
-  const [egg, setEgg] = useState<{ id: EggId; fresh: boolean; count: number; key: number } | null>(null)
-  useEffect(() => {
-    let timer: number | undefined
-    const on = (e: Event) => {
-      const d = (e as CustomEvent<{ id: EggId; fresh: boolean; count: number }>).detail
-      if (EGGS[d.id].silent) return
-      setEgg({ ...d, key: Date.now() })
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => setEgg(null), d.fresh ? 6500 : 3500)
-    }
-    window.addEventListener("mb:egg", on)
-    return () => {
-      window.removeEventListener("mb:egg", on)
-      window.clearTimeout(timer)
-    }
-  }, [])
-  if (!egg) return null
-  const e = EGGS[egg.id]
-  return (
-    <div
-      key={egg.key}
-      className="cs-egg"
-      role="status"
-      onClick={() => setEgg(null)}
-      style={{ "--dur": egg.fresh ? "6.5s" : "3.5s" } as React.CSSProperties}
-    >
-      <div className="body">
-        <p className="k">
-          <span>
-            <b>Easter egg</b> {egg.count}/{EGG_COUNT}
-            {egg.fresh ? "" : t({ fr: " · déjà trouvé", en: " · found" })}
-          </span>
-          <span className="pips" aria-hidden>
-            {Array.from({ length: EGG_COUNT }, (_, i) => (
-              <i key={i} className={i < egg.count ? (egg.fresh && i === egg.count - 1 ? "on new" : "on") : ""} />
-            ))}
-          </span>
-        </p>
-        <p className="v">{t(e.title)}</p>
-        <p className="x">{t(e.text)}</p>
-      </div>
-      <div className="timer" />
-    </div>
   )
 }
 

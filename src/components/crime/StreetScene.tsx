@@ -178,36 +178,70 @@ function glowMat(color: string, opacity: number) {
   return new THREE.MeshBasicMaterial({ map: glowTexture(), color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })
 }
 
-/** Réverbères (repère de la chaussée) : flaque chaude au sol, halo autour de la lanterne */
+/** Réverbères (repère de la chaussée). Chaque lanterne porte une vraie lumière
+    chaude dirigée vers le bas (flaque de lumière douce sur le trottoir et la
+    chaussée mouillée) ; les deux en face de la fenêtre portent ombre (potelets,
+    arbres, véhicules). Lumières et halos n'existent que le nez à la vitre :
+    vus de la maquette, la lanterne allumée suffit. */
 const LAMPS: [number, number][] = [-1, 1].flatMap((sx) => [-13.5, 0, 13.5].map((z) => [sx * 4.3, z] as [number, number]))
-function LampGlows() {
-  const res = useMemo(() => ({ pool: glowMat("#ffb35a", 0.42), halo: glowMat("#ffc77a", 0.55), plane: new THREE.PlaneGeometry(1, 1) }), [])
+function LampLights() {
+  const res = useMemo(() => ({ halo: glowMat("#ffc77a", 0.32), plane: new THREE.PlaneGeometry(1, 1) }), [])
   useEffect(
     () => () => {
-      res.pool.dispose()
       res.halo.dispose()
       res.plane.dispose()
     },
     [res]
   )
   const halos = useRef<THREE.Mesh[]>([])
+  const lights = useRef<THREE.SpotLight[]>([])
+  useLayoutEffect(() => {
+    for (const l of lights.current) {
+      if (!l) continue
+      l.layers.set(STREET_LIGHT_LAYER)
+      l.target.position.set(l.position.x, 0, l.position.z)
+      l.parent?.add(l.target)
+    }
+  }, [])
   useFrame(({ camera }) => {
-    // les halos font face à la caméra
-    for (const h of halos.current) if (h) h.quaternion.copy(camera.quaternion)
+    const on = lookingOut()
+    for (const h of halos.current) {
+      if (!h) continue
+      h.visible = on
+      // les halos font face à la caméra
+      h.quaternion.copy(camera.quaternion)
+    }
   })
   return (
     <>
       {LAMPS.map(([x, z], i) => (
-        <group key={i} position={[x, 0, z]}>
-          <mesh geometry={res.plane} material={res.pool} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]} scale={7} raycast={() => null} />
+        <group key={i}>
+          <spotLight
+            ref={(l) => {
+              if (l) lights.current[i] = l
+            }}
+            position={[x, 3.9, z]}
+            color="#ffb468"
+            intensity={60}
+            angle={1.05}
+            penumbra={0.85}
+            distance={14}
+            decay={1.5}
+            castShadow={z === 0}
+            shadow-mapSize={[512, 512]}
+            shadow-bias={-0.0008}
+            shadow-camera-near={0.2}
+            shadow-camera-far={13}
+          />
           <mesh
             ref={(m) => {
               if (m) halos.current[i] = m
             }}
             geometry={res.plane}
             material={res.halo}
-            position={[0, 4.25, 0]}
-            scale={1.8}
+            position={[x, 4.15, z]}
+            scale={1.05}
+            visible={false}
             raycast={() => null}
           />
         </group>
@@ -261,6 +295,7 @@ function PoliceLights({
   const beam = useRef<THREE.SpotLight>(null)
   const beamTarget = useRef<THREE.Object3D>(null)
   const strobe = useRef<THREE.SpotLight>(null)
+  const cabin = useRef<THREE.PointLight>(null)
   const strobeTarget = useRef<THREE.Object3D>(null)
   useLayoutEffect(() => {
     // anciens feux du modèle : retirés
@@ -287,6 +322,7 @@ function PoliceLights({
     if (beam.current && beamTarget.current) beam.current.target = beamTarget.current
     beam.current?.layers.set(STREET_LIGHT_LAYER)
     strobe.current?.layers.set(STREET_LIGHT_LAYER)
+    cabin.current?.layers.set(STREET_LIGHT_LAYER)
     if (strobe.current && strobeTarget.current) strobe.current.target = strobeTarget.current
   }, [])
   useFrame(({ clock }) => {
@@ -313,6 +349,8 @@ function PoliceLights({
       beam.current.shadow.needsUpdate = lookingOut() || (tick.current++ & 7) === 0
     }
     if (strobe.current) strobe.current.intensity = 55 * Math.max(l, r)
+    // le stroboscope de pare-brise éclaire l'habitacle et la vitre : il se voit d'en haut
+    if (cabin.current) cabin.current.intensity = 7 * Math.max(l, r)
   })
   return (
     <group {...props}>
@@ -339,6 +377,7 @@ function PoliceLights({
         shadow-camera-far={28}
       />
       <object3D ref={beamTarget} />
+      <pointLight ref={cabin} position={[dash[0] - 0.12, dash[1] + 0.12, dash[2]]} color="#3a74ff" intensity={0} distance={2.4} decay={1.6} />
       {/* éclats vers l'avant (pare-brise et calandre) : sur la chaussée devant le véhicule */}
       <spotLight ref={strobe} position={front} color="#3a74ff" intensity={0} angle={0.75} penumbra={0.7} distance={14} decay={1.5} />
       <object3D ref={strobeTarget} position={[front[0] + 6, 0, front[2]]} />
@@ -435,7 +474,7 @@ export default function StreetSceneContent() {
       <Occluder />
       <group position={[STREET.x, G, 0]}>
         <WetStreet />
-        <LampGlows />
+        <LampLights />
         {/* véhicules et rubalises : seulement le nez à la vitre (vus de la maquette, ils
             sont hors du champ de la fenêtre et coûtaient ~150 000 triangles par image) */}
         <OnlyLookingOut>

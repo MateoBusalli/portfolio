@@ -9,7 +9,7 @@ import { isFramed, isPortal } from "@/components/crime/portals"
 import { loadPortalViews, PortalSurface } from "@/components/crime/PortalSurface"
 import { touchText, useCompact } from "@/components/crime/useCompact"
 import { useCase } from "@/components/crime/investigation"
-import { BlackoutFx, CaseHud, CaseToast, Dock, EggToast, EvidencePages, EvidenceTag, Key, Loader, OverviewHud, SceneControls } from "@/components/crime/SceneHud"
+import { BlackoutFx, CaseHud, CaseToast, Dock, EvidencePages, EvidenceTag, Key, Loader, OverviewHud, SceneControls } from "@/components/crime/SceneHud"
 import { findEgg, fx, powerOff, startBlackout } from "@/components/crime/eggs"
 import { CornerUpLeft } from "lucide-react"
 import "@/components/crime/scene.css"
@@ -402,7 +402,6 @@ export function CrimeScenePage() {
       )}
 
       <EvidenceTag ref={tip} id={hovered} visible={!!hovered && !focused && !peek} />
-      <EggToast />
       <CaseToast />
       <CaseHud show={!focused && loaded} />
       <BlackoutFx />

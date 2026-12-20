@@ -307,50 +307,8 @@
 }
 
 
-/* ─── Easter egg trouvé : étiquette de scellé qui tombe en haut ─── */
-/* Notification d'easter egg : petit panneau du HUD, en bas à droite,
-   au-dessus de l'aide ; barre de progression et minuteur discret */
-.cs-egg {
-  position: fixed;
-  right: 36px;
-  bottom: 132px;
-  z-index: 80;
-  width: min(320px, calc(100vw - 32px));
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-left: 2px solid var(--marker);
-  backdrop-filter: blur(6px);
-  color: var(--paper);
-  cursor: pointer;
-  overflow: hidden;
-  animation: cs-egg-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.cs-egg .body { padding: 10px 12px 11px; }
-.cs-egg .k {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font: 500 10px/1 var(--f-mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-.cs-egg .k b { color: var(--marker); font-weight: 600; }
-.cs-egg .k > span:first-child { white-space: nowrap; }
-.cs-egg .pips { display: flex; gap: 2px; }
-.cs-egg .pips i { width: 6px; height: 3px; background: var(--line); }
-.cs-egg .pips i.on { background: var(--marker); }
-.cs-egg .pips i.new { animation: cs-pip 0.9s ease 0.3s both; }
-.cs-egg .v { margin-top: 7px; font: 600 14px/1.2 var(--f-sans); }
-.cs-egg .x { margin-top: 3px; font: 400 12.5px/1.45 var(--f-sans); color: var(--dim); }
-.cs-egg .timer { height: 1px; background: var(--marker); opacity: 0.6; transform-origin: left; animation: cs-egg-timer var(--dur) linear both; }
+/* animation d'entrée des panneaux du HUD */
 @keyframes cs-egg-in { from { opacity: 0; transform: translateX(18px); } }
-@keyframes cs-egg-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-@keyframes cs-pip { 0%, 100% { background: var(--marker); } 40% { background: #fff; box-shadow: 0 0 8px var(--marker); } }
-@media (max-width: 767px) {
-  .cs-egg { right: 16px; bottom: auto; top: 64px; width: min(280px, calc(100vw - 32px)); }
-}
 
 /* ─── Enquête 26-MB : dossier en cours (haut droite), avancées, tampon final ─── */
 .cs-case {
