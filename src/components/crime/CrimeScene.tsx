@@ -28,7 +28,7 @@ import { LaptopBase, LaptopLid } from "./LaptopModel"
 import { EvidenceDrive, KitCables, WriteBlocker } from "./DriveKitModel"
 import { ClockBody, HourHand, MinuteHand } from "./ClockModel"
 import { BadgeHolder, lanyardGeometry, useLanyardTexture } from "./BadgeModel"
-import { AcqScreen, DeskDrawer, UsbStick } from "./CaseProps"
+import { AcqScreen, DeskDrawer, KeysTrophy, UsbKeypad, UsbStick } from "./CaseProps"
 import { Registry } from "./Registry"
 import { isCompact, useCompact } from "./useCompact"
 import { WindowModel } from "./WindowModel"
@@ -37,7 +37,7 @@ import { TapePost } from "./TapePost"
 import { BackWall, buildFloorBoards, LeftWall } from "./RoomShell"
 import { NamePlate } from "./NamePlate"
 import { PaperSheet } from "./SmallProps"
-import { DRAWER_CODE, acq, setCase, useCase } from "./investigation"
+import { USB_PIN, caseState, setCase, useCase } from "./investigation"
 import { cabinetFolders, folderDoc, INVESTIGATION_FOLDER, investigationDoc, type CabinetFolder, type FolderDoc } from "./cabinet"
 import {
   badgeBackInfoTexture,
@@ -544,15 +544,9 @@ function DriveKit({ onPeek }: { onPeek: (id: string | null) => void }) {
           {...clickable(
             () => {
               if (!fx.peek) return onPeek("kit")
-              // la clé du coffre en main : on la branche sur le bloqueur d'écriture
-              acq.at = performance.now()
-              setCase(
-                { usb: "plugged" },
-                {
-                  title: { fr: "Clé branchée", en: "Key plugged in" },
-                  text: { fr: "Bloqueur d'écriture en lecture seule : l'acquisition démarre sur le portable.", en: "Write-blocker in read-only mode: acquisition starts on the laptop." },
-                }
-              )
+              // la clé du coffre en main : on la branche sur le bloqueur d'écriture.
+              // Elle est chiffrée : l'acquisition attend son PIN (UsbKeypad)
+              setCase({ usb: "plugged" })
             },
             () => fx.idle && (!fx.peek || (fx.peek === "kit" && kase.usb === "held"))
           )}
@@ -564,7 +558,23 @@ function DriveKit({ onPeek }: { onPeek: (id: string | null) => void }) {
             <EvidenceDrive sealTex={sealTex} />
           </group>
           {/* clé du coffre branchée sur le port avant */}
-          {kase.usb === "plugged" && <UsbStick position={[-0.05, 0.022, 0.09]} rotation={[0, Math.PI / 2, 0]} />}
+          {kase.usb === "plugged" && (
+            <group
+              {...clickable(
+                () => onPeek("usb"),
+                () => fx.idle && fx.peek === "kit" && !caseState().unlocked
+              )}
+            >
+              <UsbStick position={[-0.05, 0.022, 0.09]} rotation={[0, Math.PI / 2, 0]}>
+                <UsbKeypad live onUnlock={() => onPeek("kit")} />
+              </UsbStick>
+              {/* gros plan sur le clavier de la clé (vue plongeante, connecteur en haut) */}
+              <mesh ref={anchorRef("usb")} position={[-0.05, 0.029, 0.087]} rotation={[-Math.PI / 2 + 0.5, 0, 0]} raycast={() => null}>
+                <planeGeometry args={[0.02, 0.02]} />
+                <meshBasicMaterial visible={false} />
+              </mesh>
+            </group>
+          )}
         </group>
       </Outlined>
     </group>
@@ -4278,8 +4288,8 @@ function Diorama(props: CrimeSceneProps) {
               <planeGeometry args={[1.82, 1.12]} />
               <meshStandardMaterial map={cork} roughness={0.95} />
             </mesh>
-            {/* code du tiroir à l'encre invisible, en petit dans le coin (lampe UV) */}
-            <UvDecal kind="text" text={DRAWER_CODE} size={[0.3, 0.047]} position={[-0.71, 0.5, 0.023]} rotation={[0, 0, 0.03]} />
+            {/* PIN de la clé USB chiffrée à l'encre invisible, en petit dans le coin (lampe UV) */}
+            <UvDecal kind="text" text={USB_PIN} size={[0.3, 0.047]} position={[-0.71, 0.5, 0.023]} rotation={[0, 0, 0.03]} />
             <InvestigationBoard
               focused={focused === "enquete"}
               lang={props.lang}
@@ -4360,6 +4370,8 @@ function Diorama(props: CrimeSceneProps) {
       </Drop>
       {/* les poteaux posés, la rubalise se déroule de l'un à l'autre */}
       <Tape from={TAPE_A} to={TAPE_B} h={0.75} delay={2.95} />
+      {/* double des clés pris dans le tiroir : il passe au premier plan, confettis */}
+      <KeysTrophy />
       {/* téléphone : grandes zones de toucher autour des pièces */}
       <TouchTargets focused={focused} onHover={props.onHover} onSelect={props.onSelect} />
       {/* feuilles volantes : elles tombent en virevoltant une fois les meubles posés */}

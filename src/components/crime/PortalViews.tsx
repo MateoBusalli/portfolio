@@ -325,9 +325,11 @@ export function LaptopDesktop({ compact = false }: { compact?: boolean }) {
           : !c.frags[1]
             ? c.usb === "none"
               ? L("Piste : la clé USB du coffre n'a pas été saisie.", "Lead: the USB key in the safe hasn't been seized.")
-              : L("Piste : une preuve numérique passe par le bloqueur d'écriture, sur le bureau.", "Lead: digital evidence goes through the write-blocker, on the desk.")
+              : c.usb === "held"
+                ? L("Piste : une preuve numérique passe par le bloqueur d'écriture, sur le bureau.", "Lead: digital evidence goes through the write-blocker, on the desk.")
+                : L("Piste : la clé est chiffrée. Son PIN est sur le tableau, à l'encre invisible.", "Lead: the key is encrypted. Its PIN is on the board, in invisible ink.")
             : !c.frags[2]
-              ? L("Piste : le tiroir du bureau. Son code est sur le tableau, à l'encre invisible.", "Lead: the desk drawer. Its code is on the board, in invisible ink.")
+              ? L("Piste : le tiroir du bureau. Son code est dans le fichier récupéré sur la clé.", "Lead: the desk drawer. Its code is in the file recovered from the key.")
               : c.solved
                 ? L("Affaire classée. Merci, inspecteur.", "Case closed. Thank you, inspector.")
                 : L("Tout est là : submit FLAG{…}", "Everything is here: submit FLAG{…}")

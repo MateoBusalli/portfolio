@@ -498,3 +498,26 @@
 /* gestes tactiles sur la scène : glisser = pivoter, pincer = zoomer la pièce
    (sans ça le navigateur les prend : il fait défiler ou zoome la page) */
 .cs canvas { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* légende du double des clés (sous les clés au premier plan) */
+.cs-keys {
+  position: fixed;
+  left: 50%;
+  top: 72%;
+  z-index: 90;
+  pointer-events: none;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  transform: translateX(-50%);
+  text-align: center;
+  animation: cs-keys 3.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.cs-keys span { font: 700 clamp(22px, 4vw, 34px)/1.1 var(--f-sans); color: var(--marker); text-shadow: 0 2px 18px rgba(242, 194, 48, 0.45); }
+.cs-keys small { font: 500 11px/1 var(--f-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+@keyframes cs-keys {
+  0% { opacity: 0; transform: translate(-50%, 14px); }
+  14% { opacity: 1; transform: translate(-50%, 0); }
+  82% { opacity: 1; }
+  100% { opacity: 0; }
+}

@@ -70,6 +70,48 @@ function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return merged
 }
 
+/* Petite clé en laiton (profil extrudé : anneau percé, tige, panneton) */
+function makeBrassKeyGeometry() {
+    const keyShape = new THREE.Shape()
+    // Bow (rounded head) + shaft + bitted teeth
+    keyShape.moveTo(-0.006, 0.0032)
+    keyShape.lineTo(0.023, 0.0032)
+    keyShape.lineTo(0.0255, 0.0012)
+    keyShape.lineTo(0.0255, -0.0016)
+    keyShape.lineTo(0.0225, -0.0032)
+    keyShape.lineTo(0.0195, -0.0032)
+    keyShape.lineTo(0.0175, -0.001)
+    keyShape.lineTo(0.0155, -0.003)
+    keyShape.lineTo(0.0125, -0.003)
+    keyShape.lineTo(0.0105, -0.0007)
+    keyShape.lineTo(0.0085, -0.0028)
+    keyShape.lineTo(0.0055, -0.0028)
+    keyShape.lineTo(0.0035, -0.0011)
+    keyShape.lineTo(0.001, -0.0032)
+    keyShape.lineTo(-0.006, -0.0032)
+    keyShape.lineTo(-0.0075, -0.0058)
+    keyShape.quadraticCurveTo(-0.011, -0.0102, -0.017, -0.01)
+    keyShape.quadraticCurveTo(-0.0255, -0.0095, -0.026, 0)
+    keyShape.quadraticCurveTo(-0.0255, 0.0095, -0.017, 0.01)
+    keyShape.quadraticCurveTo(-0.011, 0.0102, -0.0075, 0.0058)
+    keyShape.closePath()
+
+    const keyBowHole = new THREE.Path()
+    keyBowHole.absarc(-0.019, 0, 0.0034, 0, Math.PI * 2, true)
+    keyShape.holes.push(keyBowHole)
+
+    return new THREE.ExtrudeGeometry(keyShape, {
+        depth: 0.0018,
+        bevelEnabled: true,
+        bevelThickness: 0.00025,
+        bevelSize: 0.00025,
+        bevelSegments: 2,
+        curveSegments: 10,
+      })
+        .rotateX(-Math.PI / 2)
+        .translate(0, 0.00025, 0)
+}
+
 function createSplitRingGeometry(radius: number, wireRadius: number, turns = 1.85): THREE.TubeGeometry {
   const pts: THREE.Vector3[] = []
   const steps = 64
@@ -144,7 +186,9 @@ function createEvidenceLabelTexture(): THREE.CanvasTexture {
   return tex
 }
 
-export function UsbStick(props: ThreeElements["group"]) {
+/** children : posés sur la face du dessus (clavier de la clé chiffrée) ;
+    l'étiquette de scellé passe alors dessous */
+export function UsbStick({ children, ...props }: ThreeElements["group"]) {
   const res = useMemo(() => {
     const disposables: Disposable[] = []
     const track = <T extends Disposable>(item: T): T => {
@@ -411,10 +455,11 @@ export function UsbStick(props: ThreeElements["group"]) {
       <mesh
         geometry={res.stickerGeo}
         material={res.stickerMat}
-        position={[0.0055, 0.00658, 0]}
-        rotation={[-Math.PI / 2, 0, 0.018]}
+        position={children ? [0.0055, -0.00658, 0] : [0.0055, 0.00658, 0]}
+        rotation={children ? [Math.PI / 2, 0, 0.018] : [-Math.PI / 2, 0, 0.018]}
         receiveShadow
       />
+      {children}
     </group>
   )
 }
@@ -455,7 +500,7 @@ function createPhoneScreenTexture(): THREE.CanvasTexture {
 
     // Clock
     ctx.font = "700 54px monospace"
-    ctx.fillText("03:17", 128, 114)
+    ctx.fillText("03:14", 128, 114)
 
     // Missed call banner
     ctx.fillRect(16, 138, 224, 34)
@@ -731,7 +776,45 @@ function createPageEdgeTexture(): THREE.CanvasTexture {
   return tex
 }
 
-export function DrawerContents({ notebookPage }: { notebookPage: THREE.Texture }) {
+/** Trousseau seul (clé + anneau), pour l'affichage « trophée » au premier plan */
+export function KeyRing({ glow = 0 }: { glow?: number }) {
+  const res = useMemo(() => {
+    const key = makeBrassKeyGeometry()
+    const ring = createSplitRingGeometry(0.0105, 0.00085, 1.85)
+    // peu métallique : sans carte d'environnement, un métal pur paraît brun foncé
+    const brass = new THREE.MeshStandardMaterial({ color: "#e0b85c", metalness: 0.35, roughness: 0.35, emissive: "#c9962e", emissiveIntensity: glow })
+    const steel = new THREE.MeshStandardMaterial({ color: "#c8ccd2", metalness: 0.4, roughness: 0.3, emissive: "#8a9099", emissiveIntensity: glow })
+    return { key, ring, brass, steel }
+  }, [glow])
+  useEffect(
+    () => () => {
+      res.key.dispose()
+      res.ring.dispose()
+      res.brass.dispose()
+      res.steel.dispose()
+    },
+    [res]
+  )
+  return (
+    <group>
+      <mesh geometry={res.key} material={res.brass} />
+      <mesh geometry={res.ring} material={res.steel} position={[-0.0285, 0.0017, 0]} rotation={[0.06, 0.2, 0.04]} />
+    </group>
+  )
+}
+
+export function DrawerContents({
+  notebookPage,
+  keysTaken = false,
+  canTakeKeys,
+  onTakeKeys,
+}: {
+  notebookPage: THREE.Texture
+  /** le double des clés a été pris : il n'est plus dans le tiroir */
+  keysTaken?: boolean
+  canTakeKeys?: () => boolean
+  onTakeKeys?: () => void
+}) {
   const notebookPageMat = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
@@ -797,8 +880,9 @@ export function DrawerContents({ notebookPage }: { notebookPage: THREE.Texture }
 
     // ─── Pencil next to notebook ───
     const pencilBodyGeo = track(new THREE.CylinderGeometry(0.0036, 0.0036, 0.124, 6).rotateZ(Math.PI / 2))
-    const pencilWoodGeo = track(new THREE.CylinderGeometry(0.001, 0.0036, 0.014, 10).rotateZ(Math.PI / 2))
-    const pencilLeadGeo = track(new THREE.CylinderGeometry(0.00025, 0.001, 0.005, 8).rotateZ(Math.PI / 2))
+    // pointe vers +x (rotation inversée : la partie fine doit être au bout, pas côté corps)
+    const pencilWoodGeo = track(new THREE.CylinderGeometry(0.001, 0.0036, 0.014, 10).rotateZ(-Math.PI / 2))
+    const pencilLeadGeo = track(new THREE.CylinderGeometry(0.00025, 0.001, 0.005, 8).rotateZ(-Math.PI / 2))
     const pencilFerruleGeo = track(new THREE.CylinderGeometry(0.00375, 0.00375, 0.011, 12).rotateZ(Math.PI / 2))
     const pencilEraserGeo = track(new THREE.CylinderGeometry(0.00345, 0.00345, 0.008, 12).rotateZ(Math.PI / 2))
 
@@ -959,46 +1043,7 @@ export function DrawerContents({ notebookPage }: { notebookPage: THREE.Texture }
     )
 
     // ─── 5. Small brass key on a split ring ───
-    const keyShape = new THREE.Shape()
-    // Bow (rounded head) + shaft + bitted teeth
-    keyShape.moveTo(-0.006, 0.0032)
-    keyShape.lineTo(0.023, 0.0032)
-    keyShape.lineTo(0.0255, 0.0012)
-    keyShape.lineTo(0.0255, -0.0016)
-    keyShape.lineTo(0.0225, -0.0032)
-    keyShape.lineTo(0.0195, -0.0032)
-    keyShape.lineTo(0.0175, -0.001)
-    keyShape.lineTo(0.0155, -0.003)
-    keyShape.lineTo(0.0125, -0.003)
-    keyShape.lineTo(0.0105, -0.0007)
-    keyShape.lineTo(0.0085, -0.0028)
-    keyShape.lineTo(0.0055, -0.0028)
-    keyShape.lineTo(0.0035, -0.0011)
-    keyShape.lineTo(0.001, -0.0032)
-    keyShape.lineTo(-0.006, -0.0032)
-    keyShape.lineTo(-0.0075, -0.0058)
-    keyShape.quadraticCurveTo(-0.011, -0.0102, -0.017, -0.01)
-    keyShape.quadraticCurveTo(-0.0255, -0.0095, -0.026, 0)
-    keyShape.quadraticCurveTo(-0.0255, 0.0095, -0.017, 0.01)
-    keyShape.quadraticCurveTo(-0.011, 0.0102, -0.0075, 0.0058)
-    keyShape.closePath()
-
-    const keyBowHole = new THREE.Path()
-    keyBowHole.absarc(-0.019, 0, 0.0034, 0, Math.PI * 2, true)
-    keyShape.holes.push(keyBowHole)
-
-    const brassKeyGeo = track(
-      new THREE.ExtrudeGeometry(keyShape, {
-        depth: 0.0018,
-        bevelEnabled: true,
-        bevelThickness: 0.00025,
-        bevelSize: 0.00025,
-        bevelSegments: 2,
-        curveSegments: 10,
-      })
-        .rotateX(-Math.PI / 2)
-        .translate(0, 0.00025, 0)
-    )
+    const brassKeyGeo = track(makeBrassKeyGeometry())
 
     const keyRingGeo = track(createSplitRingGeometry(0.0105, 0.00085, 1.85))
     const brassMat = track(
@@ -1170,8 +1215,29 @@ export function DrawerContents({ notebookPage }: { notebookPage: THREE.Texture }
         <mesh geometry={res.magStripeGeo} material={res.magStripeMat} position={[0, 0.0012, -0.0135]} castShadow receiveShadow />
       </group>
 
-      {/* 5. Small brass key on a ring */}
-      <group position={[-0.145, 0, -0.075]} rotation={[0, -0.65, 0]}>
+      {/* 5. Small brass key on a ring : on peut la prendre (gros plan du tiroir) */}
+      <group
+        position={[-0.145, 0, -0.075]}
+        rotation={[0, -0.65, 0]}
+        visible={!keysTaken}
+        onPointerOver={() => {
+          if (canTakeKeys?.()) document.body.style.cursor = "pointer"
+        }}
+        onPointerOut={() => {
+          document.body.style.cursor = ""
+        }}
+        onClick={(e) => {
+          if (keysTaken || !canTakeKeys?.() || e.delta > 6) return
+          e.stopPropagation()
+          document.body.style.cursor = ""
+          onTakeKeys?.()
+        }}
+      >
+        {/* zone de prise un peu plus large que la clé (4 cm) */}
+        <mesh position={[-0.008, 0.004, 0]}>
+          <boxGeometry args={[0.06, 0.01, 0.035]} />
+          <meshBasicMaterial visible={false} />
+        </mesh>
         <mesh geometry={res.brassKeyGeo} material={res.brassMat} castShadow receiveShadow />
         <mesh
           geometry={res.keyRingGeo}

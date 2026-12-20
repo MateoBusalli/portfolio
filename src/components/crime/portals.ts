@@ -46,6 +46,8 @@ export const PEEKS: Record<string, PortalSpec> = {
   kit: { w: 1.85, h: 1.0, margin: 1.05, design: 0, dom: false },
   registry: { w: 0.33, h: 0.47, margin: 1.12, design: 0, dom: false },
   drawer: { w: 0.5, h: 0.32, margin: 1.1, design: 0, dom: false },
+  // clavier de la clé USB chiffrée, branchée sur le bloqueur d'écriture
+  usb: { w: 0.11, h: 0.07, margin: 1.05, design: 0, dom: false },
 }
 
 /** Toutes les surfaces sur lesquelles on peut coller du DOM, par clé d'ancre */

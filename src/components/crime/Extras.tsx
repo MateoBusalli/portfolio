@@ -11,7 +11,7 @@ import { anchorRef } from "./portals"
 import { SafeBody, SafeDoor } from "./SafeShell"
 import { coatParts, notePocket } from "./TrenchModel"
 import { CoffeeMug, RubberDuck } from "./SmallProps"
-import { UsbStick } from "./CaseProps"
+import { UsbKeypad, UsbStick } from "./CaseProps"
 import { FRAGMENTS, findFragment, setCase, useCase } from "./investigation"
 
 export const MONO = "'IBM Plex Mono', ui-monospace, monospace"
@@ -532,7 +532,9 @@ export function Safe({ position, onPeek, lang }: { position: V3; onPeek: (id: st
                 () => fx.peek === "safe-in"
               )}
             >
-              <UsbStick position={[0.05, iy + 0.013, -0.12]} rotation={[0, 0.4, 0]} />
+              <UsbStick position={[0.05, iy + 0.013, -0.12]} rotation={[0, 0.4, 0]}>
+                <UsbKeypad />
+              </UsbStick>
             </group>
           </Outlined>
         )}

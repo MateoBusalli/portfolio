@@ -462,7 +462,11 @@ export function CaseHud({ show }: { show: boolean }) {
   const started = c.usb !== "none" || c.frags.some(Boolean)
   if (!started || !show) return null
   const usb =
-    c.usb === "held" ? t({ fr: "Clé USB en main", en: "USB key in hand" }) : c.usb === "plugged" ? t({ fr: "Clé USB analysée", en: "USB key imaged" }) : null
+    c.usb === "held" ? t({ fr: "Clé USB en main", en: "USB key in hand" }) : c.usb === "plugged"
+        ? c.unlocked
+          ? t({ fr: "Clé USB analysée", en: "USB key imaged" })
+          : t({ fr: "Clé USB chiffrée, verrouillée", en: "USB key encrypted, locked" })
+        : null
   return (
     <div className={`cs-case ${c.solved ? "solved" : ""}`} aria-label={t({ fr: "Enquête 26-MB", en: "Case 26-MB" })}>
       <p className="k">
@@ -485,29 +489,43 @@ export function CaseHud({ show }: { show: boolean }) {
 export function CaseToast() {
   const { t } = useI18n()
   const [stamp, setStamp] = useState(0)
+  const [keys, setKeys] = useState(0)
   useEffect(() => {
-    let st: number | undefined
-    let was = caseState().solved
+    const timers: number[] = []
+    let was = caseState()
     const on = (e: Event) => {
       const d = (e as CustomEvent<{ state: CaseState }>).detail
-      if (d.state.solved && !was) {
+      if (d.state.solved && !was.solved) {
         setStamp(Date.now())
-        window.clearTimeout(st)
-        st = window.setTimeout(() => setStamp(0), 3400)
+        timers.push(window.setTimeout(() => setStamp(0), 3400))
       }
-      was = d.state.solved
+      // double des clés : légende sous les clés au premier plan (KeysTrophy)
+      if (d.state.keys && !was.keys) {
+        setKeys(Date.now())
+        timers.push(window.setTimeout(() => setKeys(0), 3500))
+      }
+      was = d.state
     }
     window.addEventListener("mb:case", on)
     return () => {
       window.removeEventListener("mb:case", on)
-      window.clearTimeout(st)
+      timers.forEach((x) => window.clearTimeout(x))
     }
   }, [])
-  if (!stamp) return null
   return (
-    <div key={stamp} className="cs-stamp" aria-hidden>
-      <span>{t({ fr: "Affaire classée", en: "Case closed" })}</span>
-      <small>26-MB · {t({ fr: "03h14, tout est dans les détails", en: "03:14, it's all in the details" })}</small>
-    </div>
+    <>
+      {stamp > 0 && (
+        <div key={stamp} className="cs-stamp" aria-hidden>
+          <span>{t({ fr: "Affaire classée", en: "Case closed" })}</span>
+          <small>26-MB · {t({ fr: "03h14, tout est dans les détails", en: "03:14, it's all in the details" })}</small>
+        </div>
+      )}
+      {keys > 0 && (
+        <div key={keys} className="cs-keys" role="status">
+          <span>{t({ fr: "Double des clés retrouvé", en: "Spare keys found" })}</span>
+          <small>{t({ fr: "Pièce à conviction n° 26-MB-09", en: "Exhibit no. 26-MB-09" })}</small>
+        </div>
+      )}
+    </>
   )
 }

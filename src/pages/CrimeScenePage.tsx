@@ -38,6 +38,13 @@ export function CrimeScenePage() {
   const [peek, setPeek] = useState<string | null>(null)
   const compact = useCompact()
   const kase = useCase()
+  // PIN tapé sur la clé USB chiffrée (nombre de chiffres, -1 : refusé)
+  const [usbEntry, setUsbEntry] = useState(0)
+  useEffect(() => {
+    const on = (e: Event) => setUsbEntry((e as CustomEvent<number>).detail)
+    window.addEventListener("mb:usb-entry", on)
+    return () => window.removeEventListener("mb:usb-entry", on)
+  }, [])
   const peekRef = useRef<string | null>(null)
   peekRef.current = peek
   const [focused, setFocused] = useState<EvidenceId | null>(null)
@@ -288,16 +295,16 @@ export function CrimeScenePage() {
       if (peekRef.current && e.key === "Escape") {
         // billet du trench sorti : on le remet d'abord dans la poche
         if (fx.noteOut) fx.noteOut = false
-        else setPeek(null)
+        else setPeek(peekRef.current === "usb" ? "kit" : null) // clavier de la clé : retour au kit
         return
       }
       if (peekRef.current === "case" || peekRef.current === "coat" || peekRef.current === "safe-in") return
       // gros plan sur le coffre : le clavier tape le code
-      if (peekRef.current === "safe") {
+      if (peekRef.current === "safe" || peekRef.current === "usb") {
         const k = /^[0-9]$/.test(e.key) ? e.key : e.key === "Enter" ? "OK" : e.key === "Backspace" || e.key === "Delete" ? "C" : null
         if (k) {
           e.preventDefault()
-          window.dispatchEvent(new CustomEvent("mb:safe-key", { detail: k }))
+          window.dispatchEvent(new CustomEvent(peekRef.current === "usb" ? "mb:usb-key" : "mb:safe-key", { detail: k }))
         }
         return
       }
@@ -413,6 +420,8 @@ export function CrimeScenePage() {
                     ? t({ fr: "Registre des pièces", en: "Evidence log" })
                   : peek === "kit"
                     ? t({ fr: "Kit d'acquisition", en: "Acquisition kit" })
+                  : peek === "usb"
+                    ? t({ fr: "Clé USB chiffrée", en: "Encrypted USB key" })
                   : peek === "drawer"
                     ? t({ fr: "Tiroir du bureau", en: "Desk drawer" })
                   : peek === "coat"
@@ -436,11 +445,19 @@ export function CrimeScenePage() {
                   ? t({ fr: "Bloqueur d'écriture et disque scellé. Il manque un support à analyser", en: "Write-blocker and sealed drive. Something to analyse is missing" })
                   : kase.usb === "held"
                     ? t({ fr: "Cliquez le bloqueur d'écriture pour y brancher la clé USB du coffre", en: "Click the write-blocker to plug in the USB key from the safe" })
-                    : t({ fr: "Acquisition sur le portable : image hachée, puis fichier effacé récupéré", en: "Acquisition on the laptop: image hashed, then a deleted file recovered" })
+                    : !kase.unlocked
+                      ? t({ fr: "La clé est chiffrée et verrouillée : cliquez-la pour taper son PIN sur son clavier", en: "The key is encrypted and locked: click it to enter its PIN on its keypad" })
+                      : t({ fr: "Acquisition sur le portable : image hachée, puis fichier effacé récupéré", en: "Acquisition on the laptop: image hashed, then a deleted file recovered" })
+              : peek === "usb"
+                ? kase.unlocked
+                  ? t({ fr: "Voyant vert : clé déverrouillée", en: "Green light: key unlocked" })
+                  : usbEntry < 0
+                    ? t({ fr: "Voyant rouge : PIN refusé", en: "Red light: PIN rejected" })
+                    : `${t({ fr: "PIN à 4 chiffres (clavier ou touches), puis la touche clé", en: "4-digit PIN (keyboard or keypad), then the key button" })}  ${"●".repeat(usbEntry)}${"○".repeat(4 - usbEntry)}`
               : peek === "drawer"
                 ? kase.drawer
                   ? t({ fr: "Tiroir ouvert : un carnet, un téléphone jetable, un reçu d'hôtel", en: "Drawer open: a notebook, a burner phone, a hotel receipt" })
-                  : t({ fr: "Cadenas à 4 molettes : cliquez une molette pour la tourner. Le code ne se lit pas à l'œil nu", en: "4-wheel padlock: click a wheel to turn it. The code can't be read with the naked eye" })
+                  : t({ fr: "Cadenas à 4 molettes : cliquez une molette pour la tourner. Le code n'est écrit nulle part sur ce bureau", en: "4-wheel padlock: click a wheel to turn it. The code isn't written anywhere on this desk" })
               : peek === "coat"
                 ? t({ fr: "Un billet dépasse de la poche droite : cliquez-le pour le lire, recliquez pour le ranger", en: "A note sticks out of the right pocket: click to read it, click again to put it back" })
                 : t({ fr: "Cliquez le couvercle pour ouvrir ou fermer la mallette ; la lampe UV (lentille violette) pour la prendre, sa découpe pour la reposer", en: "Click the lid to open or close the case; the UV lamp (violet lens) to take it, its slot to put it back" }),
@@ -449,7 +466,7 @@ export function CrimeScenePage() {
           </p>
           <div className="cs-dock-wrap">
             <div className="cs-dock">
-              <button onClick={() => setPeek(null)}>
+              <button onClick={() => setPeek(peek === "usb" ? "kit" : null)}>
                 <CornerUpLeft className="h-3.5 w-3.5" />
                 {t({ fr: "Retour", en: "Back" })}
                 <Key>Esc</Key>
