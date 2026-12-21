@@ -1,3 +1,4 @@
+import { createContext } from "react"
 /* « Portails » : de l'interface DOM collée en perspective exacte sur
    une surface 3D (écran du portable, badge, téléphone, façade du serveur).
    La scène enregistre les surfaces (anchors), la page enregistre les
@@ -62,6 +63,10 @@ export const isPortal = (id: EvidenceId | null): id is EvidenceId =>
 
 /** La caméra cadre une surface (avec ou sans DOM) */
 export const isFramed = (id: EvidenceId | null): id is EvidenceId => !!id && !!PORTALS[id]
+
+/** copie inerte d'un meuble du diorama (grand bureau de l'intro) : ni ancre de caméra,
+    ni lumière, ni effet de jeu */
+export const ReplicaCtx = createContext(false)
 
 export const anchors = new Map<string, THREE.Mesh>()
 export const portalEls = new Map<string, HTMLElement>()

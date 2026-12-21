@@ -1,5 +1,6 @@
 /* Porte-bloc du registre (planchette, pince, feuilles, stylo), modélisé avec Gemini. */
 import { useEffect, useMemo } from "react"
+import { useI18n } from "@/context/i18n"
 import * as THREE from "three"
 
 function createRng(seed: number): () => number {
@@ -231,7 +232,7 @@ function createEdgeOverlayTexture(): THREE.CanvasTexture {
   return tex
 }
 
-function createEvidenceTapeTexture(): THREE.CanvasTexture {
+function createEvidenceTapeTexture(label: string): THREE.CanvasTexture {
   const w = 512
   const h = 128
   const canvas = document.createElement("canvas")
@@ -271,7 +272,7 @@ function createEvidenceTapeTexture(): THREE.CanvasTexture {
     ctx.font = "900 54px system-ui, -apple-system, 'Segoe UI', sans-serif"
     ctx.textAlign = "center"
     ctx.textBaseline = "middle"
-    ctx.fillText("SCELLÉ", w * 0.5, h * 0.52)
+    ctx.fillText(label, w * 0.5, h * 0.52)
 
     // Slight adhesive edge darkening
     const topEdge = ctx.createLinearGradient(0, 0, 0, 8)
@@ -384,6 +385,7 @@ function createEvidenceTapeGeometry(): THREE.BufferGeometry {
 }
 
 export function ClipboardModel({ sheet }: { sheet: THREE.Texture }) {
+  const { lang } = useI18n()
   const resources = useMemo(() => {
     const geometries: THREE.BufferGeometry[] = []
     const materials: THREE.Material[] = []
@@ -408,7 +410,7 @@ export function ClipboardModel({ sheet }: { sheet: THREE.Texture }) {
     trackTex(boardBumpMap)
     const carbonMap = trackTex(createCarbonSheetTexture())
     const edgeOverlayMap = trackTex(createEdgeOverlayTexture())
-    const tapeMap = trackTex(createEvidenceTapeTexture())
+    const tapeMap = trackTex(createEvidenceTapeTexture(lang === "en" ? "SEALED" : "SCELLÉ"))
 
     // --- Materials (MeshStandardMaterial only) ---
     const boardMat = trackMat(
@@ -802,7 +804,7 @@ export function ClipboardModel({ sheet }: { sheet: THREE.Texture }) {
       tapeGeo,
       tapeMat,
     }
-  }, [])
+  }, [lang])
 
   const topSheetMat = useMemo(
     () =>

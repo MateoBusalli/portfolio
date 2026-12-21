@@ -1,7 +1,7 @@
 # Ce fichier suit la RFC 9116 (https://www.rfc-editor.org/rfc/rfc9116).
 # Si vous trouvez une vulnérabilité sur ce site, écrivez-moi.
 
-Contact: mailto:redacted@example.invalid
+Contact: https://www.linkedin.com/in/mateo-busalli
 Expires: 2027-12-31T23:00:00.000Z
 Preferred-Languages: fr, en
 Canonical: https://mateobusalli.fr/.well-known/security.txt

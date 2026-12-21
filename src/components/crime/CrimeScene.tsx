@@ -3,6 +3,7 @@
    Pas de drei <Html> (son démontage casse au changement de route) :
    l'interface vit dans le DOM, à côté du canvas. */
 import { useContext, useEffect, useMemo, useRef, useState } from "react"
+import { useI18n } from "@/context/i18n"
 import { Canvas, useFrame, useThree, type ThreeElements, type ThreeEvent } from "@react-three/fiber"
 import {
   Bloom,
@@ -16,9 +17,9 @@ import {
 import { PerformanceMonitor } from "@react-three/drei"
 import * as THREE from "three"
 import { EVIDENCE, evidenceById, type EvidenceId } from "./evidence"
-import { anchorRef, anchors, FOLDER_READ, isFramed, PEEKS, PHONE_SCREEN_RADIUS, portalEls, PORTALS, quadMatrix, RACK_UNIT, SURFACES } from "./portals"
+import { anchorRef, anchors, ReplicaCtx, FOLDER_READ, isFramed, PEEKS, PHONE_SCREEN_RADIUS, portalEls, PORTALS, quadMatrix, RACK_UNIT, SURFACES } from "./portals"
 import { PROFILE, SKILL_GROUPS } from "@/data/portfolio"
-import { clickable, CoatRack, Duck, Mug, Outlined, Safe, UvDecal, UvTraces } from "./Extras"
+import { clickable, pickable, CoatRack, Duck, Mug, Outlined, Safe, UvDecal, UvTraces } from "./Extras"
 import { Box, Ctx, Cyl, type V3 } from "./primitives"
 import { darkness, findEgg, fx, powerOff, sinceCut } from "./eggs"
 import { Plant } from "./Plant"
@@ -39,7 +40,17 @@ import { NamePlate } from "./NamePlate"
 import { PaperSheet } from "./SmallProps"
 import { USB_PIN, caseState, setCase, useCase } from "./investigation"
 import { StreetScene, WindowTrip } from "./Street"
-import { BEACON_SPEED, VAN_TO_WINDOW, VEHICLE_PHASES, lookingOut, tripActive } from "./trip"
+import { noSpecular } from "./noSpecular"
+import { PHOTO_Y, POPUP, applyIntroClip, dive, fold, loadProgress, folderProto, introClip, introSync, popupState } from "./intro/popup"
+import { DeskProps } from "./intro/DeskProps"
+import { IntroFolder } from "./intro/IntroFolder"
+import { BRIEF0, BRIEF_S, DESK_ORIGIN, DESK_SCALE, FOLDER_SPOT, FOLDER_Y, INTRO_END, SCALE, SHOT_A, SPINE_X, briefingCam, coverAngle, ease, introCam, openView, popUnfold, sheetRect } from "./intro/paths"
+
+const fallPos = new THREE.Vector3()
+const fallLook = new THREE.Vector3()
+const openPos = new THREE.Vector3()
+const openLook = new THREE.Vector3()
+import { BEACON_SPEED, VAN_TO_WINDOW, VEHICLE_PHASES, cameraOnTrip, lookingOut, streetClock, trip } from "./trip"
 import { useQuality } from "./quality"
 import { cabinetFolders, folderDoc, INVESTIGATION_FOLDER, investigationDoc, type CabinetFolder, type FolderDoc } from "./cabinet"
 import {
@@ -217,8 +228,10 @@ function Drop({
         saved.current.lights.forEach(([l]) => (l.intensity = 0))
       }
     }
-    g.position.y = (1 - e) * height
-    g.rotation.y = (1 - easeOutCubic(p)) * spin
+    // l'objet sort de la page du dossier (coupé net au niveau du papier, voir introClip)
+    void e
+    g.position.y = -(1 - easeOutBack(p)) * height
+    g.rotation.y = (1 - easeOutCubic(p)) * spin * 0.25
   })
   return (
     <group {...props}>
@@ -233,8 +246,9 @@ function Drop({
    écrasement, rebond sec, nuage de poussière au pied et secousse de caméra.
    En attente, il patiente très haut hors champ (jamais masqué : il porte des
    lumières, les masquer changerait leur nombre et ferait tout recompiler). */
-const WALL_FALL = 0.62
-const WALL_H0 = 45 // au-dessus de la caméra de l'intro : invisibles avant de tomber
+const WALL_FALL = 0.7
+/** hauteur dont le mur remonte (il attend sous la page, invisible grâce au plan de coupe) */
+const WALL_RISE = 3.6
 const DUST_N = 46
 let dustSprite: THREE.Texture | null = null
 function dustTexture() {
@@ -298,14 +312,14 @@ function Hinge({
     const t = reduced ? 99 : clock.elapsedTime - t0.current - delay
     const u = clamp01(t / WALL_FALL)
     const k = t - WALL_FALL // temps depuis l'impact
+    // le mur sort de la page du dossier (coupé au niveau du papier, voir introClip)
     if (k < 0) {
-      // chute libre : lente au départ, de plus en plus rapide
-      g.position.y = WALL_H0 * (1 - u * u)
+      g.position.y = -WALL_RISE * Math.pow(1 - u, 3)
       g.scale.y = 1
     } else {
-      // rebond sec et court, écrasement qui se relâche
-      g.position.y = Math.abs(Math.sin(k * 22)) * 0.07 * Math.exp(-k * 11)
-      g.scale.y = 1 - 0.035 * Math.exp(-k * 14) * Math.cos(k * 40)
+      // petit rebond en butée, écrasement qui se relâche
+      g.position.y = Math.abs(Math.sin(k * 22)) * 0.04 * Math.exp(-k * 11)
+      g.scale.y = 1 - 0.03 * Math.exp(-k * 14) * Math.cos(k * 40)
       if (!landed.current && !reduced) {
         landed.current = true
         fx.shake = Math.min(1.4, fx.shake + 1)
@@ -330,7 +344,7 @@ function Hinge({
   })
   return (
     <group {...props}>
-      <group ref={ref} position={[0, WALL_H0, 0]}>
+      <group ref={ref} position={[0, -WALL_RISE, 0]}>
         {ready && children}
       </group>
       <points geometry={dust.geo} material={dust.mat} raycast={() => null} frustumCulled={false} />
@@ -382,8 +396,6 @@ function Papers() {
   return (
     <>
       <Paper seed={1} position={[-0.4, 0.792, -2.4]} delay={2.45} />
-      <Paper seed={2} position={[0.85, 0.793, -2.6]} delay={2.7} />
-      <Paper seed={9} position={[0.95, 0.794, -2.48]} delay={2.95} />
       <Paper seed={21} position={[-2.0, 0.003, -0.85]} delay={2.3} />
       <Paper seed={22} position={[-1.85, 0.004, -1.25]} delay={2.55} />
       <Paper seed={23} position={[-2.15, 0.005, -0.55]} delay={2.85} />
@@ -471,6 +483,7 @@ function TouchTargets({
 }
 
 function Laptop() {
+  const replica = useContext(ReplicaCtx)
   const screen = useMemo(() => screenTexture(), [])
   const last = useRef(0)
   const black = useRef<THREE.Mesh>(null)
@@ -498,7 +511,7 @@ function Laptop() {
       <LaptopBase />
       <group position={[0, 0.025, -0.21]} rotation={[-0.32, 0, 0]}>
         <LaptopLid />
-        <mesh ref={anchorRef("projets")} position={[0, 0.205, 0.0101]}>
+        <mesh ref={replica ? undefined : anchorRef("projets")} position={[0, 0.205, 0.0101]}>
           <planeGeometry args={[0.57, 0.355]} />
           <meshStandardMaterial
             map={screen.tex}
@@ -526,17 +539,19 @@ function Laptop() {
 
 function DriveKit({ onPeek }: { onPeek: (id: string | null) => void }) {
   const kase = useCase()
+  const replica = useContext(ReplicaCtx)
   const led = useRef<THREE.MeshStandardMaterial>(null)
   useFrame(({ clock }) => {
     if (led.current)
       led.current.emissiveIntensity = powerOff() ? 0 : Math.random() < 0.5 + Math.sin(clock.elapsedTime * 9) * 0.3 ? 6 : 0.3
   })
-  const sealTex = useMemo(() => labelTexture(["SCELLÉ 07", "HDD 2 To"], "#f3f0e6", "#b01c1c"), [])
+  const { lang: tagLang } = useI18n()
+  const sealTex = useMemo(() => labelTexture(tagLang === "en" ? ["EXHIBIT 07", "HDD 2 TB"] : ["SCELLÉ 07", "HDD 2 To"], "#f3f0e6", "#b01c1c"), [tagLang])
   return (
     <group>
       <KitCables />
       {/* gros plan : le kit ET le portable, pour voir l'acquisition se faire */}
-      <mesh ref={anchorRef("kit")} position={[0.66, 0.98, -2.3]} rotation={[-0.55, 0, 0]} raycast={() => null}>
+      <mesh ref={replica ? undefined : anchorRef("kit")} position={[0.66, 0.98, -2.3]} rotation={[-0.55, 0, 0]} raycast={() => null}>
         <planeGeometry args={[0.1, 0.1]} />
         <meshBasicMaterial visible={false} />
       </mesh>
@@ -569,10 +584,10 @@ function DriveKit({ onPeek }: { onPeek: (id: string | null) => void }) {
               )}
             >
               <UsbStick position={[-0.05, 0.022, 0.09]} rotation={[0, Math.PI / 2, 0]}>
-                <UsbKeypad live onUnlock={() => onPeek("kit")} />
+                <UsbKeypad live={!replica} onUnlock={() => onPeek("kit")} />
               </UsbStick>
               {/* gros plan sur le clavier de la clé (vue plongeante, connecteur en haut) */}
-              <mesh ref={anchorRef("usb")} position={[-0.05, 0.029, 0.087]} rotation={[-Math.PI / 2 + 0.5, 0, 0]} raycast={() => null}>
+              <mesh ref={replica ? undefined : anchorRef("usb")} position={[-0.05, 0.029, 0.087]} rotation={[-Math.PI / 2 + 0.5, 0, 0]} raycast={() => null}>
                 <planeGeometry args={[0.02, 0.02]} />
                 <meshBasicMaterial visible={false} />
               </mesh>
@@ -988,8 +1003,9 @@ function Server({
         out.push({ p: [0.072 + col * 0.0208, 1.143 + row * 0.011, 0.0168], c: r() > 0.8 ? "#ff3b3b" : r() > 0.4 ? "#3bff8a" : "#3bb5ff" })
     return out
   }, [])
+  const { lang: tagLang } = useI18n()
   const texs = useMemo(() => {
-    const tag = labelTexture(["SCELLÉ 05", "SRV-SOC-01"], "#f3f0e6", "#b01c1c")
+    const tag = labelTexture([tagLang === "en" ? "EXHIBIT 05" : "SCELLÉ 05", "SRV-SOC-01"], "#f3f0e6", "#b01c1c")
     const pc = document.createElement("canvas"); pc.width = 64; pc.height = 128
     const pctx = pc.getContext("2d")!
     pctx.fillStyle = "#ffffff"; pctx.fillRect(0, 0, 64, 128)
@@ -1011,7 +1027,7 @@ function Server({
     sctx.fillText("SCELLÉ · EVIDENCE", 128, 33)
     const seal = new THREE.CanvasTexture(sc); seal.colorSpace = THREE.SRGBColorSpace; seal.anisotropy = 4
     return { tag, perfAlpha, seal }
-  }, [])
+  }, [tagLang])
   const mats = useMemo(() => ({
     shell: new THREE.MeshStandardMaterial({ color: "#14161a", metalness: 0.45, roughness: 0.46 }),
     panel: new THREE.MeshStandardMaterial({ color: "#191c21", metalness: 0.55, roughness: 0.4 }),
@@ -1674,6 +1690,7 @@ function Cabinet({
   onSub: (i: number | null) => void
   onArrive?: (id: EvidenceId) => void
 }) {
+  const replica = useContext(ReplicaCtx)
   const drawer = useRef<THREE.Group>(null)
   const lamp = useRef<THREE.PointLight>(null)
   // tiroir du haut : entrouvert au repos, il s'ouvre en grand au survol (vue d'ensemble) et en gros plan
@@ -1731,11 +1748,11 @@ function Cabinet({
         <meshBasicMaterial visible={false} />
       </mesh>
       {/* double page du dossier ouvert : cadrage caméra + surface du DOM */}
-      <mesh ref={anchorRef("folder-read")} position={READ_POS} quaternion={readQuat} raycast={() => null}>
+      <mesh ref={replica ? undefined : anchorRef("folder-read")} position={READ_POS} quaternion={readQuat} raycast={() => null}>
         <planeGeometry args={[0.1, 0.1]} />
         <meshBasicMaterial visible={false} />
       </mesh>
-      <pointLight ref={lamp} position={READ_POS.clone().addScaledVector(READ_NORMAL, 0.6)} color="#fff3e0" intensity={0} distance={1.6} decay={1.4} />
+      {!replica && <pointLight ref={lamp} position={READ_POS.clone().addScaledVector(READ_NORMAL, 0.6)} color="#fff3e0" intensity={0} distance={1.6} decay={1.4} />}
       {/* tiroir du haut ouvert */}
       <group
         ref={drawer}
@@ -1786,7 +1803,7 @@ function Cabinet({
           />
         ))}
         {/* cadrage caméra : vue plongeante sur les onglets */}
-        <mesh ref={anchorRef("parcours")} position={[-0.3, 0.12, 0]} quaternion={anchorQuat} raycast={() => null}>
+        <mesh ref={replica ? undefined : anchorRef("parcours")} position={[-0.3, 0.12, 0]} quaternion={anchorQuat} raycast={() => null}>
           <planeGeometry args={[0.1, 0.1]} />
           <meshBasicMaterial visible={false} />
         </mesh>
@@ -1878,7 +1895,8 @@ function CabinetFolderMesh({
   const qSheet = useMemo(() => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2), [])
   const PW = 0.25
   const PH = (0.25 * PAGE_H) / PAGE_W
-  const sticker = useMemo(() => folderStickerTexture(f.code, f.title, f.date), [f.code, f.title, f.date])
+  const { lang: stickerLang } = useI18n()
+  const sticker = useMemo(() => folderStickerTexture(f.code, f.title, f.date, stickerLang), [f.code, f.title, f.date, stickerLang])
   const tmp = useMemo(
     () => ({
       raised: new THREE.Vector3(),
@@ -2194,6 +2212,7 @@ function Desk({ onPeek }: { onPeek: (id: string | null) => void }) {
 }
 
 function Lamp({ reduced }: { reduced: boolean }) {
+  const replica = useContext(ReplicaCtx)
   const spot = useRef<THREE.SpotLight>(null)
   const fill = useRef<THREE.PointLight>(null)
   const spotTarget = useMemo(() => new THREE.Object3D(), [])
@@ -2320,6 +2339,8 @@ function Lamp({ reduced }: { reduced: boolean }) {
           <mesh geometry={geos.bulb} material={mats.bulb} position={[0, -0.082, 0]} />
           <mesh geometry={geos.cone} material={coneMat} position={[0, -0.448, 0]} raycast={() => null} />
           <primitive object={spotTarget} position={[0, -1, 0]} />
+          {!replica && (
+          <>
           <spotLight
             ref={spot}
             target={spotTarget}
@@ -2338,10 +2359,327 @@ function Lamp({ reduced }: { reduced: boolean }) {
             shadow-normalBias={0.015}
           />
           <pointLight ref={fill} position={[0, -0.18, 0]} color="#ffbe6d" intensity={0.65} distance={2.2} decay={2} />
+          </>
+          )}
         </group>
       </group>
     </group>
   )
+}
+
+/* ─── Grand bureau de l'intro : on est dans la pièce du diorama, en vrai (x30) ───
+   Le diorama est une maquette au 1/30 posée sur le bureau qu'elle représente.
+   De la pièce on ne monte que ce qu'on voit : le bureau (plateau, tiroir à
+   cadenas, portable, lampe, bloqueur d'écriture), le sol, le mur du fond et son
+   tableau d'enquête (copies inertes : ni clic, ni ancre, ni lumière). Le dossier est
+   posé à FOLDER_SPOT ; sur le bureau du diorama, le même dossier en miniature
+   (MiniFolder). */
+const noRay = () => {}
+const noPeek = () => {}
+function BigDesk() {
+  const g = useRef<THREE.Group>(null)
+  const { reduced } = useContext(Ctx)
+  const { lang } = useI18n()
+  const cork = useMemo(() => corkboardTexture(true), [])
+  useEffect(() => () => cork.dispose(), [cork])
+  const n = useRef(0)
+  const wallLight = useRef<THREE.SpotLight>(null)
+  const ghost = useRef<THREE.Group>(null)
+  const ghostFor = useRef(-1)
+  useFrame(({ scene }) => {
+    if (!g.current) return
+    g.current.visible = !lookingOut()
+    if (wallLight.current) wallLight.current.intensity = lookingOut() ? 0 : 150 * (1 - fx.b)
+    // plongée dans le mini-dossier : jusqu'à la fin du zoom, le reste de la pièce
+    // d'où l'on vient (chaise, serveur, coffre, pièces au sol…) reste là, en grand ;
+    // il n'est retiré qu'une fois la caméra arrivée
+    const gh = ghost.current
+    if (gh) {
+      if (dive.t0 >= 0 && ghostFor.current !== dive.t0) {
+        gh.clear()
+        const from = scene.getObjectByName("mini-folder")
+        const c = from ? cloneDiorama(from, true) : null
+        if (c) gh.add(c)
+        ghostFor.current = dive.t0
+      }
+      if (dive.t0 < 0 && gh.children.length) {
+        gh.clear()
+        ghostFor.current = -1
+      }
+      gh.visible = dive.big
+    }
+    // copies inertes : aucun clic ni survol (y compris les pièces montées après coup)
+    if (n.current++ % 45 === 0)
+      g.current.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) o.raycast = noRay
+      })
+  })
+  const wallAim = useMemo(() => new THREE.Object3D(), [])
+  const P = (x: number, y: number, z: number): V3 => [
+    DESK_ORIGIN.x + (x - FOLDER_SPOT[0]) * DESK_SCALE,
+    DESK_ORIGIN.y + (y - FOLDER_SPOT[1]) * DESK_SCALE,
+    (z - FOLDER_SPOT[2]) * DESK_SCALE,
+  ]
+  return (
+    <ReplicaCtx.Provider value={true}>
+      {/* lueur de la lampe sur le mur du fond et le tableau (hors du groupe masqué :
+          le nombre de lumières ne doit jamais changer) */}
+      <primitive object={wallAim} position={P(-3, 1.6, -2.2)} />
+      <spotLight ref={wallLight} target={wallAim} position={P(2.2, 1.2, -0.5)} color="#ffc98a" intensity={0} distance={500} decay={0.9} angle={0.62} penumbra={0.85} />
+      <group
+        ref={g}
+        position={[DESK_ORIGIN.x - FOLDER_SPOT[0] * DESK_SCALE, DESK_ORIGIN.y - FOLDER_SPOT[1] * DESK_SCALE, -FOLDER_SPOT[2] * DESK_SCALE]}
+        scale={DESK_SCALE}
+      >
+        <group ref={ghost} visible={false} />
+        <Desk onPeek={noPeek} />
+        <Lamp reduced={reduced} />
+        <Laptop />
+        <DriveKit onPeek={noPeek} />
+        <Duck position={[1.02, 0.79, -2.8]} rotation={[0, -2.2, 0]} />
+        {/* la pièce autour : le sol, le mur du fond et son tableau d'enquête */}
+        <Floor />
+        <group position={[0, 0, -3]}>
+          <BackWall />
+          <group position={[-1.1, 1.95, 0.01]}>
+            <Box size={[1.9, 1.2, 0.04]} color="#3b2512" position={[0, 0, 0]} />
+            <mesh position={[0, 0, 0.021]} receiveShadow>
+              <planeGeometry args={[1.82, 1.12]} />
+              <meshStandardMaterial map={cork} roughness={0.95} />
+            </mesh>
+            <InvestigationBoard focused={false} lang={lang} sub={null} onSub={noPeek} />
+          </group>
+          <Clock />
+        </group>
+        {/* au loin, quand on tourne autour du diorama : le mur de gauche (sans sa fenêtre, qu'on ne voit pas), l'armoire, la plante */}
+        <group position={[-3, 0, 0]}>
+          <LeftWall />
+        </group>
+        <Cabinet focused={false} sub={null} lang={lang} onSub={noPeek} />
+        <Plant position={[-2.6, 0, -2.6]} rotation={[0, 0.6, 0]} scale={1.2} reduced={reduced} />
+      </group>
+    </ReplicaCtx.Provider>
+  )
+}
+
+/* Le dossier de l'intro, en miniature, sur le bureau du diorama (là où le vrai
+   est posé sur le grand bureau) : au survol il s'ouvre, et un mini-diorama se
+   déplie avec sa couverture, comme dans l'intro. Copie du dossier de l'intro
+   (mêmes géométries et matières) ; la mini-pièce est faite de quelques blocs. */
+const MINI = 1 / DESK_SCALE
+
+/** pièce sommaire (quelques blocs) : le diorama du dossier miniature, dans une copie
+    du diorama (troisième niveau, quelques pixels à l'écran) */
+let blockKit: { geo: THREE.BoxGeometry; mats: Record<string, THREE.MeshStandardMaterial> } | null = null
+function blockRoom() {
+  if (!blockKit) {
+    const m = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...extra })
+    blockKit = {
+      geo: new THREE.BoxGeometry(1, 1, 1),
+      mats: {
+        plinth: m("#171a21", { roughness: 0.45, metalness: 0.25 }),
+        floor: m("#5c3f29"),
+        wall: m("#252c47"),
+        wood: m("#3b2a1c"),
+        dark: m("#15171c"),
+        steel: m("#39414f"),
+        tape: m("#f3c13a"),
+        win: m("#0e1220", { emissive: "#7f9dff", emissiveIntensity: 1.6 }),
+        lamp: m("#2a1c0c", { emissive: "#ffb154", emissiveIntensity: 2.4 }),
+      },
+    }
+  }
+  const g = new THREE.Group()
+  const k = blockKit
+  const B = (size: V3, pos: V3, mat: keyof typeof k.mats) => {
+    const mesh = new THREE.Mesh(k.geo, k.mats[mat])
+    mesh.scale.set(...size)
+    mesh.position.set(...pos)
+    mesh.raycast = noRay
+    g.add(mesh)
+  }
+  B([6.9, 0.5, 6.9], [0, -0.26, 0], "plinth")
+  B([6, 0.05, 6], [0, 0, 0], "floor")
+  B([6, 3.2, 0.14], [0, 1.6, -3], "wall")
+  B([0.14, 3.2, 6], [-3, 1.6, 0], "wall")
+  B([0.04, 1.0, 1.3], [-2.9, 1.75, 0.7], "win")
+  B([2.45, 0.8, 0.92], [0.6, 0.4, -2.45], "wood")
+  B([0.16, 0.16, 0.16], [1.7, 0.95, -2.65], "lamp")
+  B([0.62, 1.85, 0.62], [2.45, 0.92, -2.15], "dark")
+  B([0.6, 1.35, 0.55], [-1.25, 0.67, -2.65], "steel")
+  B([0.5, 0.6, 0.5], [-2.65, 0.3, 1.45], "dark")
+  B([6, 0.05, 0.05], [0, 0.75, 3], "tape")
+  B([0.05, 0.05, 6], [3, 0.75, 0], "tape")
+  return g
+}
+
+/** copie figée du diorama (mêmes géométries et matières ; ni lumières, ni extérieur,
+    ni animations, ni ombres portées), à partir d'un de ses objets */
+function cloneDiorama(from: THREE.Object3D, noMiniFolder: boolean) {
+  let b: THREE.Object3D | null = from
+  while (b && b.name !== "diorama-base") b = b.parent
+  if (!b) return null
+  const c = b.clone(true)
+  const drop: THREE.Object3D[] = []
+  c.traverse((o) => {
+    if ((o as THREE.Light).isLight || o.name === "no-mini" || (noMiniFolder && o.name === "mini-folder")) drop.push(o)
+    o.raycast = noRay
+    o.castShadow = false
+    // la copie est faite pendant un survol : sans ça elle garde le contour jaune
+    // (calque de sélection) de ce qui était survolé à ce moment-là
+    o.layers.set(0)
+  })
+  drop.forEach((o) => o.parent?.remove(o))
+  // dans la copie, le dossier miniature du bureau est déjà ouvert, avec une pièce
+  // sommaire dépliée dessus : c'est lui qu'on survole en arrivant après une plongée
+  // (il devient alors le vrai mini-dossier, forcément ouvert sous le curseur)
+  if (!noMiniFolder) {
+    const mf = c.getObjectByName("mini-folder")
+    const cover = mf?.getObjectByName("cover")
+    const pop = mf?.getObjectByName("mini-pop")
+    if (cover) cover.rotation.z = Math.PI
+    if (pop) {
+      pop.visible = true
+      pop.rotation.z = 0
+      pop.scale.set(1, 1, 1)
+      pop.children[0]?.add(blockRoom())
+    }
+  }
+  // pièces garées sous le sol ou derrière les murs (hors champ dans le vrai diorama) :
+  // dans une copie elles tournaient avec la couverture, comme un objet qui s'envole
+  c.updateMatrixWorld(true)
+  const inv = new THREE.Matrix4().copy(c.matrixWorld).invert()
+  const at = new THREE.Vector3()
+  c.traverse((o) => {
+    if (((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints) && (at.setFromMatrixPosition(o.matrixWorld).applyMatrix4(inv).y < -1.5 || Math.abs(at.x) > 3.6 || Math.abs(at.z) > 3.6 || at.y > 3.8)) o.visible = false
+  })
+  return c
+}
+function MiniFolder() {
+  const { lang } = useI18n()
+  const root = useRef<THREE.Group>(null)
+  const holder = useRef<THREE.Group>(null)
+  const pop = useRef<THREE.Group>(null)
+  const cover = useRef<THREE.Object3D | null>(null)
+  const built = useRef("")
+  const hot = useRef(false)
+  const probe = useMemo(() => ({ ray: new THREE.Ray(), inv: new THREE.Matrix4(), box: new THREE.Box3(), hit: new THREE.Vector3() }), [])
+  const open = useRef(0)
+  const room = useRef<THREE.Group>(null)
+  const roomLang = useRef("")
+  const [lit, setLit] = useState(false)
+  const wasLit = useRef(false)
+  // clic sur le mini-dossier : on plonge dedans (voir dive, Rig)
+  const { gl, clock } = useThree()
+  useEffect(() => {
+    const el = gl.domElement
+    let x0 = 0
+    let y0 = 0
+    const down = (e: PointerEvent) => {
+      x0 = e.clientX
+      y0 = e.clientY
+    }
+    const click = (e: MouseEvent) => {
+      if (!hot.current || dive.t0 >= 0 || !pickable() || !root.current) return
+      if (Math.hypot(e.clientX - x0, e.clientY - y0) > 6) return
+      dive.m.copy(root.current.matrixWorld).multiply(new THREE.Matrix4().makeTranslation(-SPINE_X, -FOLDER_Y, 0))
+      // depuis le gros plan sur le bloqueur d'écriture aussi : on plonge depuis ce
+      // cadrage et l'on arrive sur le même, dans le diorama suivant
+      dive.t0 = clock.elapsedTime
+    }
+    el.addEventListener("pointerdown", down)
+    el.addEventListener("click", click)
+    return () => {
+      el.removeEventListener("pointerdown", down)
+      el.removeEventListener("click", click)
+    }
+  }, [gl, clock])
+  useFrame(({ raycaster, pointer, camera }, dt) => {
+    const h = holder.current
+    if (!h) return
+    // survol : le rayon du curseur croise le dossier (fermé : sa page ; ouvert : les
+    // deux). Calculé ici plutôt que par les événements : les pièces voisines du
+    // bureau arrêtent leur propagation.
+    if (root.current) {
+      raycaster.setFromCamera(pointer, camera)
+      probe.ray.copy(raycaster.ray).applyMatrix4(probe.inv.copy(root.current.matrixWorld).invert())
+      probe.box.min.set(open.current > 0.3 ? -8.4 : -0.6, 0, -5.5)
+      probe.box.max.set(8.4, open.current > 0.3 ? 4 : 1.4, 5.5)
+      const over = !!probe.ray.intersectBox(probe.box, probe.hit) && pickable()
+      hot.current = over || dive.t0 >= 0
+      const glow = over && dive.t0 < 0 && built.current !== ""
+      if (glow !== lit) setLit(glow)
+      document.body.style.cursor = glow ? "pointer" : wasLit.current ? "" : document.body.style.cursor
+      wasLit.current = glow
+    }
+    if (built.current !== lang && folderProto.obj) {
+      h.clear()
+      const c = folderProto.obj.clone(true)
+      c.traverse((o) => (o.raycast = noRay))
+      h.add(c)
+      cover.current = c.getObjectByName("cover") ?? null
+      built.current = lang
+    }
+    const goal = hot.current && pickable() ? 1 : 0
+    // mini-diorama : copie figée du vrai (mêmes géométries et matières ; ni lumières,
+    // ni extérieur, ni animations), faite à la première ouverture
+    if (goal && room.current && roomLang.current !== lang && root.current) {
+      const c = cloneDiorama(root.current, false)
+      if (c) {
+        room.current.clear()
+        room.current.add(c)
+        roomLang.current = lang
+      }
+    }
+    open.current = THREE.MathUtils.damp(open.current, goal, 4.5, dt)
+    const ang = Math.PI * easeInOutCubic(clamp01(open.current))
+    if (cover.current) cover.current.rotation.z = ang
+    if (pop.current) {
+      const seen = Math.atan2(SCALE[1] * Math.sin(ang), SCALE[0] * Math.cos(ang))
+      pop.current.visible = open.current > 0.03
+      pop.current.rotation.z = seen - Math.PI
+      pop.current.scale.y = popUnfold(seen)
+    }
+  })
+  return (
+    <group ref={root} name="mini-folder" position={[FOLDER_SPOT[0], FOLDER_SPOT[1] + 0.0006, FOLDER_SPOT[2]]} scale={MINI}>
+      <group position={[-SPINE_X, -FOLDER_Y, 0]}>
+        {/* le clic sur le dossier n'est pas un clic « dans le vide » (qui refermerait le
+            gros plan en cours) : zone invisible qui le retient */}
+        <mesh position={[SPINE_X, FOLDER_Y + 1.2, 0]} onClick={(e) => pickable() && e.stopPropagation()}>
+          <boxGeometry args={[16.6, 2.6, 10.8]} />
+          <meshBasicMaterial visible={false} />
+        </mesh>
+        {/* contour jaune au survol, comme les autres pièces */}
+        <Select enabled={lit}>
+          <group ref={holder} />
+        </Select>
+        <group ref={pop} name="mini-pop" position={[SPINE_X, PHOTO_Y, 0]} visible={false}>
+          <group position={[-SPINE_X, -PHOTO_Y, 0]}>
+            <group ref={room} name="no-mini" />
+          </group>
+        </group>
+      </group>
+    </group>
+  )
+}
+
+/* Vignettage : plus marqué pendant l'intro (surtout le travelling vers le bureau) */
+function IntroVignette({ mobile }: { mobile: boolean }) {
+  const fxRef = useRef<{ darkness: number; offset: number }>(null)
+  const { reduced } = useContext(Ctx)
+  useFrame(({ clock }) => {
+    const e = fxRef.current
+    if (!e) return
+    const base = mobile ? 0.45 : 0.75
+    const tau = reduced ? 1e9 : clock.elapsedTime - popupState.fall
+    // travelling : très fermé ; chute, ouverture, briefing : marqué ; puis normal
+    const k = !Number.isFinite(tau) || tau < SHOT_A ? 1 : tau < INTRO_END ? 0.55 + 0.45 * (1 - ease((tau - SHOT_A) / 1.2)) : 0.55 * (1 - ease((tau - INTRO_END) / 1.5))
+    e.darkness = base + (1.15 - base) * k
+    e.offset = 0.25 - 0.13 * k
+  })
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return <Vignette ref={fxRef as any} offset={0.25} darkness={mobile ? 0.45 : 0.75} />
 }
 
 /* Chaise de bureau renversée (modèle conçu avec Gemini) : assise rembourrée,
@@ -2566,9 +2904,11 @@ const flash3 = (u: number) => {
   return Math.min(1, v)
 }
 
-/* Pluie sur la vitre (shader) : un semis de gouttes immobiles et des gouttes
-   qui glissent par à-coups en laissant une traînée. Elles prennent la lumière
-   bleue de la rampe quand la vitre s'allume. Mélange additif, sans profondeur. */
+/* Pluie sur la vitre (shader) : un semis de gouttes accrochées et des gouttes
+   qui glissent par à-coups en laissant une traînée de gouttelettes. Chaque
+   goutte est une petite lentille : bord sombre, reflet net en haut, et en bas
+   la lumière de la rue qu'elle renverse (chaude des réverbères, bleue aux
+   éclats). Un voile de buée et de traces très léger donne de la matière au verre. */
 const RAIN_FRAG = /* glsl */ `
   uniform float uTime;
   uniform float uFlashL;
@@ -2576,43 +2916,76 @@ const RAIN_FRAG = /* glsl */ `
   uniform float uDim;
   varying vec2 vUv;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  // gouttes immobiles : une par cellule, position et taille aléatoires
-  float staticDrops(vec2 uv, float scale) {
-    vec2 g = uv * scale;
+  float noise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+  }
+  // une goutte : renvoie (couverture, ombre du bord, reflet, lumière renversée)
+  vec4 lens(vec2 d, float r) {
+    float q = length(d) / r;
+    if (q > 1.0) return vec4(0.0);
+    float cover = smoothstep(1.0, 0.86, q);
+    float rim = smoothstep(0.55, 0.98, q) * cover;
+    float spec = smoothstep(0.16, 0.0, length(d / r - vec2(-0.28, 0.36)));
+    float caustic = smoothstep(0.42, 0.0, length(d / r - vec2(0.05, -0.5))) * cover;
+    return vec4(cover, rim, spec, caustic);
+  }
+  // gouttes accrochées : une par cellule (pas toutes), taille et place aléatoires
+  vec4 staticDrops(vec2 uv, float scale, float fill) {
+    vec2 g = uv * vec2(scale, scale * 1.22);
     vec2 id = floor(g);
     vec2 f = fract(g) - 0.5;
-    float h = hash(id);
-    if (h < 0.55) return 0.0;
-    vec2 o = vec2(hash(id + 3.1), hash(id + 7.7)) - 0.5;
-    float r = 0.06 + 0.12 * hash(id + 1.3);
-    float d = length((f - o * 0.6) * vec2(1.0, 0.8));
-    return smoothstep(r, r * 0.4, d);
+    if (hash(id) > fill) return vec4(0.0);
+    vec2 o = (vec2(hash(id + 3.1), hash(id + 7.7)) - 0.5) * 0.5;
+    float r = 0.12 + 0.2 * hash(id + 1.3);
+    // gouttes un peu ovales, alourdies vers le bas
+    vec2 d = f - o;
+    d.y *= 1.0 + 0.25 * step(0.0, -d.y);
+    return lens(d, r);
   }
-  // gouttes qui coulent : une colonne par cellule, descente saccadée + traînée
-  float runningDrops(vec2 uv, float cols, float t) {
+  // gouttes qui coulent : colonne par cellule, descente saccadée, traînée de perles
+  vec4 runningDrops(vec2 uv, float cols, float t) {
     float col = floor(uv.x * cols);
     float h = hash(vec2(col, 4.2));
-    if (h < 0.35) return 0.0;
-    float speed = 0.05 + 0.1 * hash(vec2(col, 9.1));
-    float phase = hash(vec2(col, 1.7)) * 10.0;
-    float tt = t * speed + phase;
-    // à-coups : la goutte accroche puis glisse
-    float y = 1.0 - fract(tt + 0.08 * sin(tt * 18.0));
-    float x = (col + 0.5 + 0.25 * sin(uv.y * 14.0 + h * 6.0) * 0.4) / cols;
-    float dx = (uv.x - x) * cols;
-    float dy = uv.y - y;
-    float head = smoothstep(0.09, 0.02, length(vec2(dx * 0.35, dy * 9.0)));
-    float trail = smoothstep(0.08, 0.0, abs(dx) * 0.6) * smoothstep(0.0, 0.02, dy) * smoothstep(0.35, 0.0, dy) * 0.35;
+    if (h < 0.45) return vec4(0.0);
+    float speed = 0.04 + 0.08 * hash(vec2(col, 9.1));
+    float tt = t * speed + hash(vec2(col, 1.7)) * 10.0;
+    float y = 1.1 - fract(tt + 0.06 * sin(tt * 14.0)) * 1.3;
+    float wob = 0.18 * sin(uv.y * 23.0 + h * 6.0);
+    vec2 d = vec2((fract(uv.x * cols) - 0.5 - wob * 0.3) / cols, uv.y - y);
+    vec4 head = lens(d * vec2(1.0, 0.8), 0.011);
+    // traînée : petites perles derrière la goutte, qui s'effacent
+    float above = uv.y - y;
+    vec4 trail = vec4(0.0);
+    if (above > 0.0 && above < 0.25) {
+      float k = floor(above * 70.0);
+      vec2 dd = vec2(d.x, fract(above * 70.0) / 70.0 - 0.5 / 70.0);
+      float keep = step(0.45, hash(vec2(col, k)));
+      trail = lens(dd, 0.0035 * (1.0 - above * 3.0)) * keep;
+      // sillon mouillé : le verre y est un peu plus clair
+      trail.x = max(trail.x, smoothstep(0.004, 0.0, abs(d.x)) * 0.12 * (1.0 - above * 4.0));
+    }
     return max(head, trail);
   }
   void main() {
-    float d = staticDrops(vUv, 34.0) * 0.6 + staticDrops(vUv + 0.37, 61.0) * 0.4;
-    d = max(d, runningDrops(vUv, 22.0, uTime));
-    d = max(d, runningDrops(vUv + vec2(0.013, 0.0), 13.0, uTime * 0.8) * 0.8);
+    vec4 a = staticDrops(vUv, 46.0, 0.22);
+    a = max(a, staticDrops(vUv + 0.37, 95.0, 0.3) * 0.8);
+    a = max(a, staticDrops(vUv + 0.71, 170.0, 0.35) * 0.6);
+    a = max(a, runningDrops(vUv, 26.0, uTime));
+    a = max(a, runningDrops(vUv + vec2(0.017, 0.3), 15.0, uTime * 0.8));
     float flash = mix(uFlashL, uFlashR, step(0.5, vUv.x));
-    // bleu nuit, discret : elles ne font que capter la lumière de la rampe
-    vec3 col = vec3(0.16, 0.3, 0.75) * d * (0.08 + 0.55 * flash);
-    gl_FragColor = vec4(col * uDim, 1.0);
+    // lumière de la rue renversée par la goutte : chaude (réverbères), bleue aux éclats
+    vec3 street = mix(vec3(1.0, 0.72, 0.42) * 0.55, vec3(0.3, 0.5, 1.0) * 1.4, flash);
+    // pas de reflet chaud dans la goutte : vu de près, il faisait des points de lumière partout
+    vec3 col = vec3(0.75, 0.8, 0.9) * a.z * 0.3 + street * a.w * 0.04;
+    float alpha = a.y * 0.2 + a.z * 0.2;
+    // voile très léger (buée, traces de pluie séchée), plus marqué en bas de la vitre
+    float grime = noise(vUv * vec2(9.0, 26.0)) * noise(vUv * 3.0 + 4.0);
+    float haze = (0.03 + 0.05 * smoothstep(0.35, 0.0, vUv.y)) * (0.6 + grime);
+    col += vec3(0.55, 0.62, 0.72) * haze * (0.4 + flash);
+    alpha = clamp(alpha + haze, 0.0, 1.0);
+    // le bord de la goutte assombrit (alpha sans couleur) ; le reste éclaire
+    gl_FragColor = vec4(col * uDim / max(alpha, 0.001), alpha * mix(0.75, 1.0, uDim));
   }
 `
 function RainOnGlass({
@@ -2632,7 +3005,6 @@ function RainOnGlass({
         fragmentShader: RAIN_FRAG,
         transparent: true,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
         toneMapped: false,
       }),
     []
@@ -2641,7 +3013,7 @@ function RainOnGlass({
   useFrame(({ clock }) => {
     if (!reduced) mat.uniforms.uTime.value = clock.elapsedTime
     // le nez contre la vitre : les gouttes passeraient pour de gros flocons
-    mat.uniforms.uDim.value = THREE.MathUtils.damp(mat.uniforms.uDim.value, lookingOut() ? 0.3 : 1, 4, 1 / 60)
+    mat.uniforms.uDim.value = THREE.MathUtils.damp(mat.uniforms.uDim.value, lookingOut() ? 0.85 : 1, 4, 1 / 60)
     mat.uniforms.uFlashL.value = Math.min(1, (glassL.current?.emissiveIntensity ?? 0) / 1.2)
     mat.uniforms.uFlashR.value = Math.min(1, (glassR.current?.emissiveIntensity ?? 0) / 1.2)
   })
@@ -2653,6 +3025,7 @@ function RainOnGlass({
 }
 
 function Window({ reduced, onPeek }: { reduced: boolean; onPeek: (id: string | null) => void }) {
+  const replica = useContext(ReplicaCtx)
   /* Voiture de police garée dans la rue, devant la fenêtre. Les deux
      feux de la rampe (gauche / droite) ne sont jamais allumés ensemble :
      une seule lampe à ombres saute d'une position à l'autre. Sa lumière
@@ -2688,6 +3061,8 @@ function Window({ reduced, onPeek }: { reduced: boolean; onPeek: (id: string | n
   useEffect(() => {
     for (const m of [glassL.current, glassR.current]) {
       if (!m) continue
+      // pas de point brillant des lampes de la pièce sur la vitre
+      noSpecular(m)
       m.transparent = q === "full"
       m.opacity = q === "full" ? 0.28 : 1
       m.depthWrite = q !== "full"
@@ -2695,15 +3070,16 @@ function Window({ reduced, onPeek }: { reduced: boolean; onPeek: (id: string | n
     }
   }, [q])
   useFrame(({ clock }) => {
-    const t = clock.elapsedTime
+    // rue précalculée : le temps de la vidéo, pour suivre les gyrophares de l'image
+    const t = streetClock.get?.() ?? clock.elapsedTime
     // même rythme que le fourgon garé en bas (StreetScene) : ses stroboscopes en
     // triples éclats, et le faisceau de son gyrophare quand il balaie notre fenêtre
     const u = (t + VEHICLE_PHASES[0]) % 0.42
     const l = reduced ? 0.35 : flash3(u)
     const r = reduced ? 0 : flash3(u - 0.21)
     const sweep = reduced ? 0 : Math.pow(Math.max(0, Math.cos((t + VEHICLE_PHASES[0]) * BEACON_SPEED - VAN_TO_WINDOW)), 12)
-    // le nez à la vitre : la lampe factice, juste devant, brûlerait le cadre (effet plastique)
-    const near = lookingOut() ? 0.25 : 1
+    // le nez à la vitre : plus de lumière factice (on voit les vrais feux dans la rue)
+    const near = lookingOut() ? 0 : 1
     const on = Math.max(l, r, sweep * 0.8) * (1 + fx.b * 1.3) * near
     const side = u < 0.21 ? -1 : 1
     if (beam.current) {
@@ -2724,7 +3100,9 @@ function Window({ reduced, onPeek }: { reduced: boolean; onPeek: (id: string | n
       bounce.current.intensity = 6 * on
     }
     // regard par la fenêtre : la vitre ne se teinte presque plus (on voit la rue)
-    const tint = lookingOut() ? 0.12 : 1
+    const tint = lookingOut() ? 0 : 1
+    // le nez à la vitre : un verre propre, à peine teinté (la rue se voit nette)
+    for (const m of [glassL.current, glassR.current]) if (m && m.transparent) m.opacity = lookingOut() ? 0.1 : 0.28
     if (glassL.current) glassL.current.emissiveIntensity = (0.06 + 1.5 * (l + 0.5 * r)) * tint
     if (glassR.current) glassR.current.emissiveIntensity = (0.06 + 1.5 * (r + 0.5 * l)) * tint
   })
@@ -2732,12 +3110,17 @@ function Window({ reduced, onPeek }: { reduced: boolean; onPeek: (id: string | n
     // clic : on s'approche du bord de la vitre et on regarde la rue (Street.tsx) ;
     // mouvements réduits : simple message
     <group position={[0.02, 1.65, 0.6]} rotation={[0, Math.PI / 2, 0]} {...clickable(() => (reduced ? findEgg("window") : onPeek("street")))}>
-      {/* cadre, vitres (qui s'allument), appui et store en partie cassé : modèle Gemini */}
-      <WindowModel glassL={glassL} glassR={glassR} />
+      {/* contour jaune au survol, comme le coffre ou le trench : la fenêtre se clique */}
+      <Outlined enabled={() => fx.idle && !fx.peek}>
+        {/* cadre, vitres (qui s'allument), appui et store en partie cassé : modèle Gemini */}
+        <WindowModel glassL={glassL} glassR={glassR} />
+        {/* rubalise en X, collée au cadre : la fenêtre est le point d'entrée (modèle Gemini) */}
+        <WindowTapeX textures={[tapes[0], tapes[1]]} />
+      </Outlined>
       {/* pluie sur la vitre : gouttes accrochées et gouttes qui coulent */}
       <RainOnGlass glassL={glassL} glassR={glassR} reduced={reduced} />
-      {/* rubalise en X, collée au cadre : la fenêtre est le point d'entrée (modèle Gemini) */}
-      <WindowTapeX textures={[tapes[0], tapes[1]]} />
+      {!replica && (
+        <>
       {/* feu de la rampe, dehors et plus haut que la fenêtre : la lumière plonge au sol */}
       <spotLight
         ref={beam}
@@ -2753,6 +3136,8 @@ function Window({ reduced, onPeek }: { reduced: boolean; onPeek: (id: string | n
         shadow-camera-near={1}
         shadow-camera-far={12}
       />
+        </>
+      )}
       <object3D ref={tgt} position={[0, -0.15, 0]} />
       {/* cache invisible autour de l'ouverture : la lumière ne passe que par la fenêtre.
           Ignoré par le curseur, sinon tout le mur déclenche la radio */}
@@ -2775,10 +3160,14 @@ function Window({ reduced, onPeek }: { reduced: boolean; onPeek: (id: string | n
         </mesh>
       ))}
       {/* lueur diffuse dans la pièce (reflets, teinte générale) */}
-      <pointLight ref={wash} position={[0, -0.2, 0.9]} color="#2f5bff" distance={5} decay={1.6} />
-      <pointLight ref={halo} position={[0, 0.1, 0.45]} color="#3a66ff" distance={3} decay={1.8} />
-      {/* rebond diffus : assez haut pour ne pas faire de point brillant sur le parquet */}
-      <pointLight ref={bounce} position={[0, -0.2, 1.9]} color="#2f5bff" distance={5.5} decay={1.3} />
+      {!replica && (
+        <>
+          <pointLight ref={wash} position={[0, -0.2, 0.9]} color="#2f5bff" distance={5} decay={1.6} />
+          <pointLight ref={halo} position={[0, 0.1, 0.45]} color="#3a66ff" distance={3} decay={1.8} />
+          {/* rebond diffus : assez haut pour ne pas faire de point brillant sur le parquet */}
+          <pointLight ref={bounce} position={[0, -0.2, 1.9]} color="#2f5bff" distance={5.5} decay={1.3} />
+        </>
+      )}
     </group>
   )
 }
@@ -2808,12 +3197,13 @@ function Floor() {
       const m = refs.current[k]
       if (!m) return
       // même durée totale qu'avant, quel que soit le nombre de lames
-      const p = reduced ? 1 : clamp01((clock.elapsedTime - t0.current - 0.22 - k * (0.88 / n)) / 0.5)
+      // les lames sortent de la page, du centre vers les bords
+      const order = Math.min(1, Math.hypot(b.x, b.z) / 4.2) * 0.75 + (k / n) * 0.25
+      const p = reduced ? 1 : clamp01((clock.elapsedTime - t0.current - 0.2 - order * 0.6) / 0.35)
       m.visible = p > 0
-      // descente souple qui ralentit en se posant, la lame se remet à plat
-      const fall = (1 - p) ** 3
-      m.position.y = fall * 1.2
-      m.rotation.z = b.tilt * fall
+      const rise = (1 - p) ** 3
+      m.position.y = -rise * 0.35
+      m.rotation.z = 0
     })
   })
   return (
@@ -3348,6 +3738,7 @@ function InvestigationBoard({
   onArrive?: (id: EvidenceId) => void
 }) {
   const L = (fr: string, en: string) => (lang === "fr" ? fr : en)
+  const replica = useContext(ReplicaCtx)
   const lamp = useRef<THREE.PointLight>(null)
   const [hot, setHot] = useState(false)
   const folder = useMemo(() => INVESTIGATION_FOLDER(lang), [lang])
@@ -3546,7 +3937,7 @@ function InvestigationBoard({
   return (
     <group>
       {/* cadrage caméra */}
-      <mesh ref={anchorRef("enquete")} position={[0, 0, 0.03]} raycast={() => null}>
+      <mesh ref={replica ? undefined : anchorRef("enquete")} position={[0, 0, 0.03]} raycast={() => null}>
         <planeGeometry args={[0.1, 0.1]} />
         <meshBasicMaterial visible={false} />
       </mesh>
@@ -3609,7 +4000,7 @@ function InvestigationBoard({
         />
       </group>
       {/* pose de lecture du dossier, devant le tableau */}
-      <mesh ref={anchorRef("board-read")} position={[0, -0.02, 0.55]} raycast={() => null}>
+      <mesh ref={replica ? undefined : anchorRef("board-read")} position={[0, -0.02, 0.55]} raycast={() => null}>
         <planeGeometry args={[0.1, 0.1]} />
         <meshBasicMaterial visible={false} />
       </mesh>
@@ -3619,7 +4010,7 @@ function InvestigationBoard({
           <meshStandardMaterial color="#b3242b" roughness={0.7} />
         </mesh>
       ))}
-      <pointLight ref={lamp} position={[0, 0.25, 0.9]} color="#fff2df" intensity={0} distance={2.6} decay={1.4} />
+      {!replica && <pointLight ref={lamp} position={[0, 0.25, 0.9]} color="#fff2df" intensity={0} distance={2.6} decay={1.4} />}
     </group>
   )
 }
@@ -3783,6 +4174,14 @@ function UVScan({ focused: f }: { focused: EvidenceId | null }) {
 
 /* ─── Lumières + lampe torche qui suit la souris ──────────── */
 
+const diveTo = new THREE.Vector3()
+const diveInv = new THREE.Matrix4()
+/** torche tenue près de l'œil (voir Lights) ; sans atténuation, d'où le gain */
+const torchPos = new THREE.Vector3()
+const torchUp = new THREE.Vector3()
+const torchDir = new THREE.Vector3()
+const TORCH_GAIN = 0.05
+
 function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | null }) {
   const spot = useRef<THREE.SpotLight>(null)
   const amb = useRef<THREE.AmbientLight>(null)
@@ -3791,6 +4190,8 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
   const white = useMemo(() => new THREE.Color("#fff4dc"), [])
   const violet = useMemo(() => new THREE.Color("#7b4dff"), [])
   const target = useMemo(() => new THREE.Object3D(), [])
+  const aim = useMemo(() => new THREE.Object3D(), [])
+  const torchReach = useRef(20)
   const ray = useMemo(() => new THREE.Raycaster(), [])
   // sol, mur du fond, mur de gauche : la torche éclaire ce que vise vraiment la souris
   const planes = useMemo(
@@ -3800,6 +4201,16 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
       { p: new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.79), ok: (v: THREE.Vector3) => v.x >= -0.64 && v.x <= 1.84 && v.z >= -2.92 && v.z <= -1.98 },
       { p: new THREE.Plane(new THREE.Vector3(0, 0, 1), 3), ok: (v: THREE.Vector3) => Math.abs(v.x) <= 3 && v.y >= 0 && v.y <= 3.2 },
       { p: new THREE.Plane(new THREE.Vector3(1, 0, 0), 3), ok: (v: THREE.Vector3) => Math.abs(v.z) <= 3 && v.y >= 0 && v.y <= 3.2 },
+      // hors du diorama : le bureau sur lequel il est posé (dossier, sous-main, objets)
+      {
+        p: new THREE.Plane(new THREE.Vector3(0, 1, 0), -DESK_ORIGIN.y),
+        ok: (v: THREE.Vector3) =>
+          (Math.abs(v.x) > 3 || Math.abs(v.z) > 3) &&
+          v.x >= DESK_ORIGIN.x + (-0.644 - FOLDER_SPOT[0]) * DESK_SCALE &&
+          v.x <= DESK_ORIGIN.x + (1.844 - FOLDER_SPOT[0]) * DESK_SCALE &&
+          v.z >= (-2.92 - FOLDER_SPOT[2]) * DESK_SCALE &&
+          v.z <= (-1.98 - FOLDER_SPOT[2]) * DESK_SCALE,
+      },
     ],
     []
   )
@@ -3819,23 +4230,37 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
   }, [gl])
   useEffect(() => {
     scene.add(target)
+    scene.add(aim)
     return () => {
       scene.remove(target)
+      scene.remove(aim)
     }
-  }, [scene, target])
+  }, [scene, target, aim])
   // téléphone : pas de curseur pour guider la torche, elle éclaire le centre
   // de la pièce en dérivant lentement (sinon elle visait n'importe où : pièce noire)
   const compact = useCompact()
+  const outK = useRef(0)
+  const introFog = useRef(1)
+  const { reduced } = useContext(Ctx)
   useFrame(({ camera, pointer, clock }, dt) => {
     // téléphone : visée directe au sol, au centre de la pièce, en dérive lente ;
     // lampe UV en main : la torche suit le doigt (il faut pouvoir balayer le tableau)
     const drift = compact && !fx.uv
     // brouillard calé sur la distance de la caméra : sur téléphone elle recule
     // (~35 m au lieu de ~22) et la pièce se noyait dans le noir
+    // regard par la fenêtre : ambiance de nuit, sombre et cinématographique (la rue
+    // n'est éclairée que par ses réverbères et les feux de police), brume au loin
+    // au recul, la pièce se rallume dès le départ du mouvement (sinon un passage sombre)
+    const leaving = trip.phase === "exit"
+    outK.current = THREE.MathUtils.damp(outK.current, lookingOut() && !leaving ? 1 : 0, leaving ? 5 : 3, dt)
+    const out = outK.current
     if (scene.fog instanceof THREE.Fog) {
       const camD = camera.position.length()
-      scene.fog.near = Math.max(4, camD - 2)
-      scene.fog.far = camD + 20
+      // intro : on est dans la pièce en vraie grandeur, le mur du fond doit se voir
+      introFog.current = THREE.MathUtils.damp(introFog.current, clock.elapsedTime < popupState.start ? 1 : 0, 2.5, dt)
+      const wide = reduced ? 1 : Math.max(0.8, introFog.current)
+      scene.fog.near = THREE.MathUtils.lerp(Math.max(4, camD - 2) + 70 * (wide - 0.8) * 5, 5, out)
+      scene.fog.far = THREE.MathUtils.lerp(camD + 20 + 700 * wide, 36, out)
     }
     const tick = shadowTick.current++
     if (tick % (TOUCH ? 2 : 1) === 0) gl.shadowMap.needsUpdate = true
@@ -3872,21 +4297,35 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
     // coupure de courant (code Konami) : ambiance éteinte, il reste la torche et les gyrophares
     // paliers francs : grésillement, coupure nette, retour hésitant (pas de fondu)
     fx.b = darkness()
-    const dim = (1 - fx.b * 0.93) * (fx.uv ? 0.6 : 1)
+    const dim = (1 - fx.b * 0.93) * (fx.uv ? 0.6 : 1) * (1 - 0.88 * out)
     if (amb.current) amb.current.intensity = 0.55 * dim
     if (hemi.current) hemi.current.intensity = 0.6 * dim
-    if (key.current) key.current.intensity = 1.1 * dim
+    if (key.current) key.current.intensity = 1.1 * dim * (1 - out)
     if (spot.current) {
-      // côté caméra mais à distance fixe de la pièce (~5,8 m) : quand la caméra recule
-      // (téléphone en portrait, dézoom) la torche ne s'éloigne plus hors de portée
-      const cl = Math.hypot(camera.position.x, camera.position.z) || 1
-      spot.current.position.set((camera.position.x / cl) * 5.8, 5.5, (camera.position.z / cl) * 5.8)
-      spot.current.target = target
+      // vraie lampe torche : tenue près de l'œil (un peu à droite et en dessous),
+      // dirigée le long du rayon du curseur. Le halo garde ainsi la même taille à
+      // l'écran quelle que soit la profondeur visée, et suit le curseur sans à-coups.
+      camera.updateMatrixWorld()
+      torchPos.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(0.18)
+      torchUp.setFromMatrixColumn(camera.matrixWorld, 1).multiplyScalar(-0.14)
+      spot.current.position.copy(camera.position).add(torchPos).add(torchUp)
+      if (drift) torchDir.copy(target.position).sub(camera.position).normalize()
+      else torchDir.copy(ray.ray.direction)
+      // portée lissée (vers la surface visée) : visée précise depuis la main décalée
+      if (best < Infinity) torchReach.current = THREE.MathUtils.damp(torchReach.current, Math.sqrt(best), 6, dt)
+      aim.position.copy(camera.position).addScaledVector(torchDir, torchReach.current)
+      spot.current.target = aim
       // on range la lampe torche quand on lit une surface (sinon elle brûle le texte)
       // exception : lampe UV en main devant le tableau, on peut le balayer (code du tiroir)
       const uvBoard = fx.uv && focused === "enquete"
-      const want = uvBoard ? 22 : isFramed(focused) || peek ? 0 : fx.uv ? 45 : 60
-      spot.current.intensity = THREE.MathUtils.damp(spot.current.intensity, want, 5, dt)
+      // pas de torche pendant l'intro (dossier, briefing) : elle s'allume en arrivant
+      // dans le diorama, avec un léger clignotement (pile qui hésite)
+      const lit = clock.elapsedTime - (popupState.start + POPUP.camera[1] - 0.4)
+      const want = (lit < 0 ? 0 : uvBoard ? 22 : isFramed(focused) || peek ? 0 : fx.uv ? 45 : 60) * TORCH_GAIN
+      if (lit >= 0 && lit < 0.95) {
+        const FLICK = [0.9, 0.15, 0.7, 1, 0.3, 0.95, 0.55, 1]
+        spot.current.intensity = want * FLICK[Math.min(FLICK.length - 1, Math.floor(lit / 0.12))]
+      } else spot.current.intensity = THREE.MathUtils.damp(spot.current.intensity, want, lit < 0 ? 12 : 5, dt)
       spot.current.color.lerp(fx.uv ? violet : white, 1 - Math.exp(-8 * dt))
     }
   })
@@ -3909,11 +4348,11 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
       />
       <spotLight
         ref={spot}
-        angle={0.2}
-        penumbra={0.45}
-        intensity={60}
-        distance={18}
-        decay={1.4}
+        angle={0.1}
+        penumbra={0.8}
+        intensity={0}
+        distance={0}
+        decay={0}
         color="#fff4dc"
         castShadow
         shadow-mapSize={[SHADOW_MD, SHADOW_MD]}
@@ -3943,6 +4382,8 @@ function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number |
   const overview = useRef(true)
   overview.current = !focused && !peek
   const look = useRef(new THREE.Vector3(0, 0.9, 0))
+  /** caméra posée d'un coup à la première image de la scène */
+  const placed = useRef(false)
   const shakeOff = useMemo(() => new THREE.Vector3(), [])
   const want = useMemo(() => new THREE.Vector3(), [])
   const wantLook = useMemo(() => new THREE.Vector3(), [])
@@ -4045,9 +4486,9 @@ function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number |
 
   useFrame(({ clock, pointer }, dt) => {
     // regard par la fenêtre : la caméra est menée par WindowTrip
-    if (tripActive()) return
+    if (cameraOnTrip()) return
     const t = clock.elapsedTime
-    const intro = reduced ? 1 : easeInOutCubic(clamp01((t - t0.current - 0.2) / 3.2))
+    const intro = reduced ? 1 : easeInOutCubic(clamp01((t - popupState.start - POPUP.camera[0]) / (POPUP.camera[1] - POPUP.camera[0])))
     const aspect = size.width / size.height
     yaw.current = THREE.MathUtils.damp(yaw.current, yawT.current, 4, dt)
     pitch.current = THREE.MathUtils.damp(pitch.current, pitchT.current, 4, dt)
@@ -4130,25 +4571,90 @@ function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number |
       )
     } else {
       const parallax = reduced ? 0 : 0.06
-      const az = Math.PI / 4 + yaw.current + pointer.x * parallax + (1 - intro) * 1.3
+      const az = Math.PI / 4 + yaw.current + pointer.x * parallax + (1 - intro) * 0.25
       // écran en portrait : vue plus plongeante, assez de recul pour voir toute la
       // largeur de la pièce, et visée plus haute pour la descendre sous le titre
       const portrait = aspect < 1
-      const el = (portrait ? 0.78 : 0.6) + pitch.current - pointer.y * parallax * 0.5 + (1 - intro) * 0.5
+      const el0 = (portrait ? 0.78 : 0.6) + pitch.current - pointer.y * parallax * 0.5
+      // intro : plus près et plus plongeant sur le dossier, puis recul jusqu'à la vue d'ensemble
+      // arrivée : un peu plus haut et plus loin (on voit le dossier tomber), puis on se pose
+      const el = el0 + (1 - intro) * 0.18
       const fit = portrait ? Math.pow(1.35 / aspect, 0.72) : Math.max(1, Math.pow(1.35 / aspect, 0.85))
-      const r = 15.5 * fit * zoom.current * (1 + (1 - intro) * 0.9)
+      const r = 15.5 * fit * zoom.current * (1 + (1 - intro) * 0.35)
       wantUp.set(0, 1, 0)
       const lookY = portrait ? 3.1 : 0.45
-      wantLook.set(0, lookY, -0.1)
+      const lx = 0
+      const ly = lookY
+      wantLook.set(lx, ly, -0.1)
       want.set(
-        Math.cos(el) * Math.sin(az) * r,
-        lookY + Math.sin(el) * r,
+        lx + Math.cos(el) * Math.sin(az) * r,
+        ly + Math.sin(el) * r,
         -0.1 + Math.cos(el) * Math.cos(az) * r
       )
     }
+    // fin de la chute du dossier (suite exacte de la vidéo) : la caméra est attachée
+    // au dossier qui tombe, puis rejoint la vue de départ
+    const tau = t - popupState.fall
+    const cam = camera as THREE.PerspectiveCamera
+    // intro (3D) : contre-plongée sur le bureau, plongée sur le dossier qui tombe,
+    // glissement pendant qu'il s'ouvre ; loin du diorama, plan lointain plus loin
+    // la pièce en vraie grandeur autour du diorama va jusqu'à ~200 unités
+    const far = 400
+    if (cam.far !== far) {
+      cam.far = far
+      cam.updateProjectionMatrix()
+    }
+    if (!reduced && Number.isFinite(tau) && introCam(tau, aspect, openPos, openLook)) {
+      placed.current = true
+      // vers le briefing : on rejoint son premier plan
+      const bt0 = tau - BRIEF0
+      if (BRIEF_S > 0 && bt0 > -0.7) {
+        briefingCam(0, aspect, fallPos, fallLook)
+        const w = ease((bt0 + 0.7) / 0.7)
+        openPos.lerp(fallPos, w)
+        openLook.lerp(fallLook, w)
+      }
+      camera.position.copy(openPos)
+      look.current.copy(openLook)
+      camera.up.set(0, 1, 0)
+      camera.lookAt(look.current)
+      if (cam.fov !== 30) {
+        cam.fov = 30
+        cam.updateProjectionMatrix()
+      }
+      shakeOff.set(0, 0, 0)
+      return
+    }
+    if (cam.fov !== 30) {
+      cam.fov = 30
+      cam.updateProjectionMatrix()
+    }
+    // briefing sur la fiche (page de droite) : plans et crash zooms en 3D, puis
+    // retour sur la vue de départ (la caméra recule ensuite sur la pièce)
+    const bt = tau - BRIEF0
+    if (!reduced && sheetRect.ready && Number.isFinite(bt) && bt >= 0 && bt < BRIEF_S + 0.9) {
+      placed.current = true
+      // sans briefing (BRIEF_S = 0) : on part du plan d'ouverture du dossier
+      const roll = BRIEF_S > 0 ? briefingCam(Math.min(bt, BRIEF_S - 0.001), aspect, fallPos, fallLook) : (openView(BRIEF0, aspect, fallPos, fallLook), 0)
+      // sortie en douceur vers la vue de départ (la caméra recule ensuite sur la pièce)
+      const wOut = 1 - ease((bt - BRIEF_S) / 0.9)
+      camera.position.copy(want).lerp(fallPos, wOut)
+      look.current.copy(wantLook).lerp(fallLook, wOut)
+      const w = wOut
+      camera.up.copy(wantUp)
+      camera.lookAt(look.current)
+      camera.rotateZ(roll * w)
+      shakeOff.set(0, 0, 0)
+      return
+    }
     const k = reduced ? 60 : intro < 1 ? 60 : focused || peekKey ? 3 : 3.2
-    const a = 1 - Math.exp(-k * dt)
+    // première image de la scène : la caméra est déjà en place (l'intro arrive
+    // sur la photo du diorama prise de ce point de vue exact)
+    const first = !placed.current && Number.isFinite(t0.current)
+    if (first) placed.current = true
+    const a = first ? 1 : 1 - Math.exp(-k * dt)
     camera.position.sub(shakeOff) // on retire la secousse de l'image précédente
+    camera.position.sub(dive.off) // et la plongée dans le mini-dossier
     camera.position.lerp(want, a)
     look.current.lerp(wantLook, a)
     camera.up.lerp(wantUp, a).normalize()
@@ -4162,6 +4668,32 @@ function Rig({ focused, sub, peek }: { focused: EvidenceId | null; sub: number |
     } else {
       shakeOff.set(0, 0, 0)
       fx.shake = 0
+    }
+    // plongée dans le mini-dossier : la caméra vient se placer devant le mini-diorama
+    // exactement comme elle l'est devant le diorama (même direction, 30 fois plus
+    // près). Sans fondu : la pièce en vraie grandeur est la copie x30 de celle du
+    // diorama, donc à tout moment la caméra a une position équivalente dans le
+    // grand monde (même image, 30 fois plus loin). Une fois assez près pour ne plus
+    // voir que le bureau, on passe sur cette position équivalente : le mini-diorama
+    // devient le vrai, et la plongée se termine sur la vue de départ.
+    if (dive.t0 >= 0 && (overview.current || peek === "kit")) {
+      const u = (clock.elapsedTime - dive.t0) / 1.9
+      if (u >= 1) {
+        dive.t0 = -1
+        dive.big = false
+        dive.off.set(0, 0, 0)
+      } else {
+        const e = easeInOutCubic(u)
+        diveTo.copy(camera.position).applyMatrix4(dive.m).sub(camera.position).multiplyScalar(e).add(camera.position)
+        dive.big = e > 0.88
+        if (dive.big) diveTo.applyMatrix4(diveInv.copy(dive.m).invert())
+        dive.off.copy(diveTo).sub(camera.position)
+        camera.position.copy(diveTo)
+      }
+    } else {
+      dive.t0 = -1
+      dive.big = false
+      dive.off.set(0, 0, 0)
     }
   })
   return null
@@ -4280,10 +4812,90 @@ function Diorama(props: CrimeSceneProps) {
   // halo bleu sous le socle : il dépasse sous la fenêtre quand on regarde dehors
   const glowPlane = useRef<THREE.Mesh>(null)
   const plinth = useRef<THREE.Group>(null)
+  const pop = useRef<THREE.Group>(null)
+  const folded = useRef<{ on: number; list: [THREE.Object3D, boolean][] }>({ on: 0, list: [] })
+  // lumières du diorama atténuées tant qu'il est replié (elles éclaireraient le
+  // dossier fermé et le bureau) : appliqué au moment du rendu, puis rétabli, pour
+  // ne pas gêner les animations qui règlent leur intensité à chaque image
+  const sceneRef = useThree((s) => s.scene)
+  useEffect(() => {
+    // relevé à chaque image de repli : certaines lumières (la rue) se montent plus tard
+    let lights: THREE.Light[] = []
+    let saved: number[] = []
+    let dimmed = false
+    const prevBefore = sceneRef.onBeforeRender
+    const prevAfter = sceneRef.onAfterRender
+    sceneRef.onBeforeRender = (...a) => {
+      prevBefore.apply(sceneRef, a)
+      const f = fold.k >= 1 ? 1 : Math.min(1, Math.max(0, (fold.k - 0.08) / 0.6))
+      dimmed = f < 1
+      if (!dimmed) return
+      lights = []
+      base.current?.traverse((o) => {
+        if ((o as THREE.Light).isLight) lights.push(o as THREE.Light)
+      })
+      saved = lights.map((l) => l.intensity)
+      lights.forEach((l) => (l.intensity *= f * f))
+    }
+    sceneRef.onAfterRender = (...a) => {
+      prevAfter.apply(sceneRef, a)
+      if (!dimmed) return
+      lights.forEach((l, i) => (l.intensity = saved[i]))
+      dimmed = false
+    }
+    return () => {
+      sceneRef.onBeforeRender = prevBefore
+      sceneRef.onAfterRender = prevAfter
+    }
+  }, [sceneRef])
   useFrame(({ clock }) => {
-    if (base.current) base.current.position.y = -(1 - easeOutCubic(progress(clock.elapsedTime))) * 6
-    if (glowPlane.current) glowPlane.current.visible = !lookingOut()
-    if (plinth.current) plinth.current.visible = !lookingOut()
+    void progress
+    // le socle ne monte plus : il est sous la page du dossier (coupé) et apparaît
+    // quand le dossier s'enfonce (voir IntroFolder / introClip)
+    // le diorama sort de la photo posée dans le dossier (coupé au niveau du papier)
+    // livre animé : le diorama est collé à la page de gauche du dossier ; il
+    // tourne avec la couverture autour du dos et se déplie avec elle
+    const tau = reduced ? 1e9 : clock.elapsedTime - popupState.fall
+    const ang = Number.isFinite(tau) ? coverAngle(tau) : Math.PI
+    if (pop.current) {
+      // la couverture tourne dans le repère du dossier, étiré (x30 en largeur,
+      // moins en épaisseur) : son angle à l'écran n'est pas celui du modèle
+      const seen = Math.atan2(SCALE[1] * Math.sin(ang), SCALE[0] * Math.cos(ang))
+      pop.current.rotation.z = seen - Math.PI
+      pop.current.scale.y = popUnfold(seen)
+      // fermé : réduit à rien (les maillages montés après coup ne dépassent pas du dossier)
+      const shut = ang / Math.PI < 0.04 ? 1e-4 : 1
+      pop.current.scale.x = pop.current.scale.z = shut
+    }
+    fold.k = ang / Math.PI
+    // replié sous la couverture : ses maillages sont masqués (rien ne dépasse du
+    // dossier fermé) ; pendant qu'il se déplie, ceux qui sont garés sous le sol
+    // (on garde leurs lumières compilées) aussi, sinon ils flottent à côté.
+    // Les lumières restent (sinon les shaders recompilent).
+    const state = fold.k < 0.04 ? 2 : fold.k < 1 ? 1 : 0
+    if (state !== folded.current.on && base.current) {
+      folded.current.list.forEach(([o, v]) => (o.visible = v))
+      folded.current.list = []
+      folded.current.on = state
+      if (state) {
+        const b = base.current
+        b.updateWorldMatrix(true, true)
+        const inv = new THREE.Matrix4().copy(b.matrixWorld).invert()
+        const p = new THREE.Vector3()
+        b.traverse((o) => {
+          if (!((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints || (o as THREE.Line).isLine)) return
+          if (state === 1 && p.setFromMatrixPosition(o.matrixWorld).applyMatrix4(inv).y > -3) return
+          folded.current.list.push([o, o.visible])
+          o.visible = false
+        })
+      }
+    }
+    introClip.constant = 1e4
+    // halo bleu sous le socle : plus de sens sur le papier du dossier
+    if (glowPlane.current) glowPlane.current.visible = false
+    if (plinth.current) {
+      plinth.current.visible = !lookingOut()
+    }
   })
 
   const hit = (id: EvidenceId, node: React.ReactNode) => (
@@ -4293,7 +4905,14 @@ function Diorama(props: CrimeSceneProps) {
   )
 
   return (
-    <group ref={base}>
+    <>
+    {/* bureau et dossier (hors du diorama) : le diorama est collé à la page de gauche */}
+    <IntroFolder />
+    <BigDesk />
+    {/* charnière du dossier : le diorama tourne avec la couverture (voir coverAngle) */}
+    <group ref={pop} position={[SPINE_X, PHOTO_Y, 0]}>
+    <group position={[-SPINE_X, -PHOTO_Y, 0]}>
+    <group ref={base} name="diorama-base">
       {/* socle */}
       {/* corps laqué, liserés métal en haut et en bas, retrait sombre qui le
           fait flotter, halo bleu diffus au sol au lieu d'un trait */}
@@ -4349,6 +4968,11 @@ function Diorama(props: CrimeSceneProps) {
       {/* mobilier et pièces */}
       <Drop delay={1.4} height={4}>
         <Desk onPeek={props.onPeek} />
+        {/* les petits objets du grand bureau, à leur taille dans la maquette */}
+        <group position={FOLDER_SPOT}>
+          <DeskProps />
+        </group>
+        <MiniFolder />
         <Lamp reduced={reduced} />
         <Duck position={[1.02, 0.79, -2.8]} rotation={[0, -2.2, 0]} />
       </Drop>
@@ -4433,11 +5057,17 @@ function Diorama(props: CrimeSceneProps) {
       ))}
       <UVScan focused={focused} />
       {/* la rue derrière la fenêtre (expérience complète) et le regard par la fenêtre */}
+      {/* rien de ce groupe dans la miniature du mini-dossier (extérieur, poussière) */}
+      <group name="no-mini">
       <StreetScene />
       <WindowTrip peek={props.peek} />
       {/* moins de particules sur téléphone : à cette taille d'écran elles grésillent */}
       <Dust count={isCompact() ? 30 : 70} />
+      </group>
     </group>
+    </group>
+    </group>
+    </>
   )
 }
 
@@ -4447,11 +5077,14 @@ function Diorama(props: CrimeSceneProps) {
       ombres (sinon chaque objet qui « tombe » fige une image en apparaissant) ;
    3. toutes les textures sont envoyées au GPU. Puis onReady. */
 function Ready({ onReady, playing, t0 }: { onReady?: () => void; playing: boolean; t0: { current: number } }) {
-  const { gl, scene, camera } = useThree()
+  const { gl, scene, camera, clock } = useThree()
+  const { reduced } = useContext(Ctx)
   // dev : accès au rendu depuis la console (mesures de perf)
-  if (import.meta.env.DEV) (window as unknown as { __three?: unknown }).__three = { gl, scene, camera }
+  if (import.meta.env.DEV) (window as unknown as { __three?: unknown }).__three = { gl, scene, camera, clock }
   useEffect(() => {
     let cancelled = false
+    performance.mark('cs:start')
+    loadProgress(0.12)
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     ;(async () => {
       try {
@@ -4469,11 +5102,22 @@ function Ready({ onReady, playing, t0 }: { onReady?: () => void; playing: boolea
             wait(2500),
           ])
         }
+        performance.mark('cs:fonts')
+        loadProgress(0.18)
         await wait(60) // laisse les textures se redessiner avec les bonnes polices
         // tous les groupes échelonnés doivent être montés avant de compiler
         const t0w = performance.now()
-        while ((stagger.pending > 0 || stagger.busy) && performance.now() - t0w < 8000) await wait(30)
+        const toMount = Math.max(1, stagger.pending)
+        while ((stagger.pending > 0 || stagger.busy) && performance.now() - t0w < 8000) {
+          loadProgress(0.18 + 0.22 * (1 - stagger.pending / toMount))
+          await wait(30)
+        }
         if (cancelled) return
+        performance.mark('cs:mounted')
+        loadProgress(0.4)
+        // intro : la pièce sort de la page du dossier ; tout ce qui est sous le papier
+        // est coupé. Plan posé une fois pour toutes (en changer le nombre recompilerait)
+        applyIntroClip(scene, gl)
         // petites pièces (vis, touches, voyants…) : leur ombre est invisible à cette
         // échelle mais chaque lumière à ombres les redessine à chaque image
         scene.updateMatrixWorld(true)
@@ -4486,13 +5130,27 @@ function Ready({ onReady, playing, t0 }: { onReady?: () => void; playing: boolea
           m.getWorldScale(ws)
           if ((g.boundingSphere?.radius ?? 1) * Math.max(ws.x, ws.y, ws.z) < 0.035) m.castShadow = false
         })
+        // lumières réellement éteintes au rendu (dans un groupe caché) : elles le
+        // restent pendant la compilation, sinon le nombre de lumières diffère de
+        // celui du rendu réel et chaque shader est recompilé au premier rendu
+        // (en bloquant : ~55 programmes, 4 s)
+        const darkLights: THREE.Object3D[] = []
+        scene.traverse((o) => {
+          if (!(o as THREE.Light).isLight || !o.visible) return
+          for (let p = o.parent; p; p = p.parent)
+            if (!p.visible) {
+              darkLights.push(o)
+              break
+            }
+        })
         const hidden: THREE.Object3D[] = []
         scene.traverse((o) => {
           if (!o.visible) {
             hidden.push(o)
-            o.visible = true
+            if (!(o as THREE.Light).isLight) o.visible = true
           }
         })
+        darkLights.forEach((o) => (o.visible = false))
         // compilé comme au rendu réel : la scène passe toujours par la cible du
         // post-traitement (espace couleur linéaire). Compilée vers l'écran, chaque
         // shader serait à refaire pendant l'intro (gels de 100 à 300 ms)
@@ -4505,18 +5163,43 @@ function Ready({ onReady, playing, t0 }: { onReady?: () => void; playing: boolea
         })
         const pending: Promise<unknown>[] = []
         for (let i = 0; i < toCompile.length; i += 60) {
+          loadProgress(0.4 + 0.16 * (i / toCompile.length))
           if (cancelled) return
           gl.setRenderTarget(rt)
           for (const o of toCompile.slice(i, i + 60)) pending.push(gl.compileAsync(o, camera, scene))
           gl.setRenderTarget(null)
           await new Promise((r) => setTimeout(r, 0))
         }
+        // pendant que les shaders compilent (en parallèle, côté GPU), les textures
+        // partent vers le GPU
+        const yieldTex = () => new Promise<void>((r) => setTimeout(r, 0))
+        const seen = new Set<THREE.Texture>()
+        const texs: THREE.Texture[] = []
+        scene.traverse((o) => {
+          const m = (o as THREE.Mesh).material
+          for (const mat of Array.isArray(m) ? m : m ? [m] : []) {
+            for (const v of Object.values(mat)) {
+              if (v instanceof THREE.Texture && !seen.has(v)) {
+                seen.add(v)
+                texs.push(v)
+              }
+            }
+          }
+        })
+        for (let i = 0; i < texs.length; i += 6) {
+          if (cancelled) return
+          texs.slice(i, i + 6).forEach((tx) => gl.initTexture(tx))
+          await yieldTex()
+        }
         await Promise.all(pending)
+        performance.mark('cs:compiled')
+        loadProgress(0.62)
         if (cancelled) return
         // premier rendu (envoi des géométries, textures et passes d'ombre au GPU) :
         // découpé en petites tranches entrecoupées de pauses, pour ne pas bloquer
         // la page d'un coup (écran de chargement figé, mauvais score de blocage)
         hidden.forEach((o) => (o.visible = false))
+        darkLights.forEach((o) => (o.visible = true))
         const yieldNow = () => new Promise<void>((r) => setTimeout(r, 0))
         const all: THREE.Object3D[] = []
         const drawables: THREE.Object3D[] = []
@@ -4526,6 +5209,7 @@ function Ready({ onReady, playing, t0 }: { onReady?: () => void; playing: boolea
         })
         const BATCH = 70
         for (let i = 0; i < drawables.length; i += BATCH) {
+          loadProgress(0.62 + 0.36 * (i / drawables.length))
           if (cancelled) return
           const batch = new Set(drawables.slice(i, i + BATCH))
           const vis = all.map((o) => o.visible)
@@ -4546,27 +5230,12 @@ function Ready({ onReady, playing, t0 }: { onReady?: () => void; playing: boolea
           await yieldNow()
         }
         rt.dispose()
-        const seen = new Set<THREE.Texture>()
-        const texs: THREE.Texture[] = []
-        scene.traverse((o) => {
-          const m = (o as THREE.Mesh).material
-          for (const mat of Array.isArray(m) ? m : m ? [m] : []) {
-            for (const v of Object.values(mat)) {
-              if (v instanceof THREE.Texture && !seen.has(v)) {
-                seen.add(v)
-                texs.push(v)
-              }
-            }
-          }
-        })
-        for (let i = 0; i < texs.length; i += 6) {
-          if (cancelled) return
-          texs.slice(i, i + 6).forEach((tx) => gl.initTexture(tx))
-          await yieldNow()
-        }
+        performance.mark('cs:rendered')
       } catch {
         /* au pire : intro un peu moins fluide */
       }
+      performance.mark('cs:ready')
+      loadProgress(1)
       if (!cancelled) onReady?.()
     })()
     return () => {
@@ -4580,7 +5249,17 @@ function Ready({ onReady, playing, t0 }: { onReady?: () => void; playing: boolea
   const warmFrames = useRef(0)
   useFrame(({ clock }) => {
     if (!playing || t0.current !== Infinity) return
-    if (++warmFrames.current >= 3) t0.current = clock.elapsedTime + 0.8
+    // l'intro (montage, fiche qui tombe, zoom dans la photo) se joue par-dessus :
+    // la pièce est déjà assemblée quand on y arrive
+    if (++warmFrames.current >= 3) {
+      const now = clock.elapsedTime
+      t0.current = now - 60
+      // la fin de la chute reprend la vidéo là où elle en est (déjà posé si elle est
+      // finie ou passée) ; puis le diorama sort de la photo (mouvements réduits : déjà fait)
+      const vt = introSync.videoTime?.() ?? (introSync.skipped ? INTRO_END + 1 : 0)
+      popupState.fall = reduced ? -1e4 : now - vt
+      popupState.start = reduced ? -100 : Math.max(now + 0.15, popupState.fall + INTRO_END)
+    }
   })
   return null
 }
@@ -4603,7 +5282,7 @@ export default function CrimeScene(props: CrimeSceneProps) {
 
   return (
     <Canvas
-      shadows
+      shadows="percentage"
       dpr={dpr}
       // pas d'images pendant le chargement (le canvas est sous l'écran de chargement) :
       // la scène se monte par tranches sans rien compiler ni dessiner, le
@@ -4614,6 +5293,9 @@ export default function CrimeScene(props: CrimeSceneProps) {
       // téléphones : écrans plus petits et souvent moins lumineux, la pièce y paraissait trop sombre
       onCreated={({ gl }) => {
         gl.toneMappingExposure = mobile ? 1.4 : 1
+        // contrôle d'erreurs des shaders (getProgramInfoLog) : ~70 ms par programme,
+        // en bloquant, soit 3 à 4 s de chargement ; on ne le garde qu'en développement
+        gl.debug.checkShaderErrors = import.meta.env.DEV
       }}
       onPointerMissed={() => {
         props.onHover(null)
@@ -4637,7 +5319,7 @@ export default function CrimeScene(props: CrimeSceneProps) {
             <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.2} intensity={0.9} />
             {/* grain : sur un petit écran il se lit comme du bruit, on l'enlève */}
             <Noise opacity={mobile ? 0 : 0.045} />
-            <Vignette offset={0.25} darkness={mobile ? 0.45 : 0.75} />
+            <IntroVignette mobile={mobile} />
           </EffectComposer>
           <Diorama {...props} />
         </Selection>

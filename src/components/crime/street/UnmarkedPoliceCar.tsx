@@ -1924,12 +1924,14 @@ export function UnmarkedPoliceCar(props: ThreeElements["group"]) {
       />
       <mesh
         geometry={assets.geometries.headlight}
+        name="headlight"
         material={assets.materials.headlight}
         castShadow={false}
         receiveShadow={false}
       />
       <mesh
         geometry={assets.geometries.taillight}
+        name="taillight"
         material={assets.materials.taillight}
         castShadow={false}
         receiveShadow={false}

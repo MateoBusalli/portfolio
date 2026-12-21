@@ -1,0 +1,130 @@
+/* Intro : archives, briefing sur la fiche, effets de pellicule */
+.ix-root { position: absolute; inset: 0; z-index: 60; background: #050506; overflow: hidden; }
+.ix-root.gone { opacity: 0; visibility: hidden; transition: opacity 0.35s ease, visibility 0s linear 0.35s; }
+.ix-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+.ix-ui { position: absolute; right: 16px; bottom: 16px; z-index: 61; display: flex; gap: 8px; }
+.ix-ui button {
+  font: 500 12px/1 "IBM Plex Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase;
+  color: #e9e3d4; background: rgba(10, 10, 12, 0.55); border: 1px solid rgba(233, 227, 212, 0.35);
+  padding: 9px 12px; cursor: pointer; backdrop-filter: blur(4px);
+}
+.ix-ui button:hover, .ix-ui button:focus-visible { border-color: #f3c13a; color: #f3c13a; outline: none; }
+.ix-ui kbd { font: inherit; opacity: 0.6; margin-left: 6px; }
+.ix-wait {
+  position: absolute; left: 50%; bottom: 13vh; transform: translateX(-50%); z-index: 4;
+  font: 500 12px/1 "IBM Plex Mono", monospace; letter-spacing: 0.14em; color: rgba(233, 227, 212, 0.75);
+}
+.ix-wait::after { content: "▌"; animation: ix-blink 0.8s steps(2) infinite; margin-left: 4px; }
+@keyframes ix-blink { 50% { opacity: 0; } }
+
+/* ── briefing ── */
+.bf-stage { position: absolute; inset: 0; background: #0b0a09; overflow: hidden; }
+.bf-shake { position: absolute; inset: 0; }
+.bf-rig { position: absolute; left: 50%; top: 50%; transform-origin: 0 0; will-change: transform; }
+.bf-sheet {
+  position: absolute; left: 0; top: 0; width: 900px; height: 1200px; box-sizing: border-box; padding: 40px 56px;
+  color: #1d1b17; font: 400 22px/1.35 "IBM Plex Mono", monospace;
+  background:
+    radial-gradient(120% 90% at 30% 20%, rgba(255, 255, 255, 0.35), transparent 60%),
+    radial-gradient(40% 30% at 85% 85%, rgba(120, 90, 40, 0.12), transparent 70%),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.35  0 0 0 0 0.3  0 0 0 0 0.22  0 0 0 0.16 0'/></filter><rect width='240' height='240' filter='url(%23n)'/></svg>"),
+    #e7e0cf;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7);
+}
+.bf-head { border-bottom: 3px double #2a2620; padding-bottom: 14px; margin-bottom: 26px; }
+.bf-rep { font-size: 15px; letter-spacing: 0.18em; margin: 0 0 8px; opacity: 0.75; }
+.bf-head h1 { font: 600 52px/1 "IBM Plex Serif", serif; letter-spacing: 0.04em; margin: 0; }
+.bf-ref { position: absolute; right: 56px; top: 44px; font-size: 16px; margin: 0; }
+
+.bf-stamp {
+  position: absolute; color: #b3241b; border: 5px double #b3241b; padding: 6px 18px; opacity: 0;
+  font: 700 46px/1 "IBM Plex Sans Condensed", sans-serif; letter-spacing: 0.12em; mix-blend-mode: multiply;
+  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.08' numOctaves='3'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.4 2.1'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>");
+  mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.08' numOctaves='3'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.4 2.1'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>");
+}
+.bf-stamp-1 { left: 560px; top: 112px; transform: rotate(-12deg); font-size: 40px; }
+.bf-stamp-2 { left: 470px; top: 1035px; transform: rotate(8deg); font-size: 36px; white-space: nowrap; }
+
+.bf-photo { position: absolute; left: 56px; top: 190px; width: 250px; margin: 0; }
+.bf-photo img {
+  display: block; width: 250px; height: 300px; object-fit: cover; object-position: 50% 15%;
+  background: #d8d2c3; filter: grayscale(1) contrast(1.25) brightness(0.95) sepia(0.12);
+  border: 8px solid #f4f0e6; box-shadow: 2px 3px 8px rgba(0, 0, 0, 0.35); transform: rotate(-1.5deg);
+}
+.bf-photo figcaption { font-size: 15px; margin-top: 10px; letter-spacing: 0.06em; }
+.bf-idok { color: #b3241b; font-weight: 600; opacity: 0; }
+.bf-clip {
+  position: absolute; left: 150px; top: -22px; width: 26px; height: 74px; border: 4px solid #8c8f93; border-radius: 13px;
+  transform: rotate(8deg);
+}
+
+.bf-fields { position: absolute; left: 340px; top: 205px; right: 56px; margin: 0; display: grid; grid-template-columns: 150px 1fr; row-gap: 18px; }
+.bf-fields dt { font-size: 15px; letter-spacing: 0.12em; opacity: 0.65; padding-top: 4px; }
+.bf-fields dd { margin: 0; font-size: 21px; position: relative; }
+.bf-name { font-weight: 600; font-size: 30px !important; white-space: nowrap; }
+.bf-type { display: inline-block; clip-path: inset(0 100% 0 0); }
+
+.bf-sheet h2 { font: 600 15px/1 "IBM Plex Mono", monospace; letter-spacing: 0.2em; margin: 0 0 12px; opacity: 0.7; }
+.bf-spec { position: absolute; left: 56px; right: 56px; top: 560px; border-top: 1px solid rgba(0, 0, 0, 0.25); padding-top: 18px; }
+.bf-spec p { font: 700 46px/1.1 "IBM Plex Sans Condensed", sans-serif; letter-spacing: 0.06em; margin: 0; }
+.bf-skills { position: absolute; left: 56px; right: 56px; top: 680px; }
+.bf-skills ul { margin: 0; padding-left: 26px; }
+.bf-skills li { margin: 4px 0; }
+.bf-goal { position: absolute; left: 56px; right: 56px; top: 830px; }
+.bf-goal p { position: relative; margin: 0; font-weight: 600; font-size: 21px; display: inline-block; white-space: nowrap; }
+.bf-hl { position: absolute; left: -6px; right: -6px; bottom: 2px; height: 14px; background: rgba(243, 193, 58, 0.75); transform: scaleX(0); transform-origin: left; z-index: -1; }
+.bf-obs { position: absolute; left: 56px; right: 56px; top: 920px; }
+.bf-obs p { margin: 0; }
+.bf-foot { position: absolute; left: 56px; right: 56px; bottom: 40px; display: flex; justify-content: space-between; align-items: end; font-size: 18px; }
+.bf-bar { width: 220px; height: 46px; background: repeating-linear-gradient(90deg, #1d1b17 0 3px, transparent 3px 5px, #1d1b17 5px 6px, transparent 6px 10px, #1d1b17 10px 14px, transparent 14px 16px); }
+
+/* caviardage : la barre de feutre se dessine sur le mot */
+.rd { position: relative; white-space: nowrap; }
+.rd > i {
+  position: absolute; left: -4px; right: -4px; top: 0.05em; bottom: -0.05em; background: #0e0d0c;
+  transform: scaleX(0); transform-origin: left center; border-radius: 2px;
+  clip-path: polygon(0 8%, 6% 0, 40% 4%, 70% 0, 100% 6%, 98% 50%, 100% 94%, 64% 100%, 30% 96%, 3% 100%, 0 60%);
+}
+
+/* pellicule */
+.bf-grain {
+  position: absolute; inset: -50%; pointer-events: none; opacity: 0.22; mix-blend-mode: overlay;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='200' height='200' filter='url(%23n)'/></svg>");
+  animation: bf-grain 0.5s steps(5) infinite;
+}
+@keyframes bf-grain {
+  0% { transform: translate(0, 0); } 20% { transform: translate(-7%, 4%); } 40% { transform: translate(5%, -6%); }
+  60% { transform: translate(-3%, -9%); } 80% { transform: translate(8%, 3%); } 100% { transform: translate(0, 0); }
+}
+.bf-scanlines { position: absolute; inset: 0; pointer-events: none; opacity: 0.16; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.9) 0 1px, transparent 1px 3px); }
+.bf-vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.85) 100%); }
+.bf-letterbox { position: absolute; inset: 0; pointer-events: none; border-top: 7vh solid #000; border-bottom: 7vh solid #000; }
+.bf-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.bf-black { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+.bf-hud {
+  position: absolute; left: 20px; top: calc(7vh + 14px); display: flex; gap: 18px; pointer-events: none;
+  font: 500 12px/1 "IBM Plex Mono", monospace; letter-spacing: 0.14em; color: rgba(233, 227, 212, 0.8);
+}
+.bf-hud .rec { color: #e2392d; animation: ix-blink 1s steps(2) infinite; }
+
+
+/* fiche dans son état final, sans effets (image pour les modèles 3D) */
+.bf-still .bf-stamp { opacity: 1 !important; }
+.bf-still .bf-stamp-1 { transform: rotate(-12deg); }
+.bf-still .bf-stamp-2 { transform: rotate(8deg); }
+.bf-still .rd > i { transform: scaleX(1); }
+.bf-still .bf-type { clip-path: none; }
+.bf-still .bf-hl { transform: scaleX(1); }
+.bf-still .bf-idok { opacity: 1; }
+.bf-still .bf-still .bf-sheet { box-shadow: none; }
+.bf-still .bf-grain, .bf-still .bf-scanlines, .bf-still .bf-vignette, .bf-still .bf-letterbox, .bf-still .bf-hud { display: none; }
+.bf-still { background: #000; }
+/* après la chute : la dernière image reste un instant (la scène 3D s'installe dessous), puis fondu */
+.ix-root.gone.open { transition: opacity 1.1s ease 0.1s, visibility 0s linear 1.2s; }
+
+/* écran d'attente : libellé et barre de chargement */
+.ix-loading { position: absolute; left: 50%; bottom: 12vh; transform: translateX(-50%); display: grid; justify-items: center; gap: 14px; }
+.ix-loading .ix-wait { position: static; transform: none; margin: 0; }
+.ix-bar { width: min(280px, 60vw); height: 3px; background: rgba(233, 227, 212, 0.14); overflow: hidden; }
+.ix-bar i { display: block; height: 100%; width: 4%; background: #f3c13a; box-shadow: 0 0 10px rgba(243, 193, 58, 0.6); transition: width 0.25s ease-out; }

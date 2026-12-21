@@ -339,7 +339,7 @@ export function CvApp() {
           <p className="mt-1.5 text-[13.5px] font-bold">ÉTUDIANT EN INFORMATIQUE, SPÉCIALITÉ CYBERSÉCURITÉ</p>
           <p className="text-[13.5px] font-bold">RECHERCHE STAGE CYBERSÉCURITÉ / FORENSIC (4 à 5 mois, à partir d'avril 2027)</p>
           <p className="mt-1.5 text-[11.5px] text-[#6b6b6b]">
-            Montpellier | +33 6 50 15 38 13 | {PROFILE.email} |{" "}
+            Montpellier | +33 6 50 15 38 13 |{" "}
             <a tabIndex={-1} href={PROFILE.linkedin} target="_blank" rel="noreferrer" className="hover:underline">
               linkedin.com/in/mateo-busalli
             </a>{" "}

@@ -1,5 +1,5 @@
-/* Fourgon banalisé : porte latérale ouverte, mallettes, gyrophare tournant, stroboscopes (modèle conçu avec Gemini) */
-import { useEffect, useMemo, useRef } from "react";
+/* Fourgon de police banalisé, version détaillée (phares headlight-L/R, feux taillight-L/R) (modèle conçu avec Gemini) */
+import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import type { ThreeElements } from "@react-three/fiber";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -8,26 +8,21 @@ const FRONT_AXLE_X = 1.62;
 const REAR_AXLE_X = -1.56;
 const WHEEL_R = 0.345;
 const WHEEL_Z = 0.855;
-const ARCH_R = 0.405;
+const ARCH_R = 0.41;
 
-const DOOR_X_MIN = -0.46;
-const DOOR_X_MAX = 0.64;
-const DOOR_SLIDE_X = -0.92;
-const DOOR_OUT_Z = 0.092;
-
-const CAB_WIN_X_MIN = 0.72;
-const CAB_WIN_X_MAX = 1.86;
 const WS_X_TOP = 1.38;
 const WS_X_BOT = 1.98;
+const CAB_WIN_X_MIN = 0.74;
+const CAB_WIN_X_MAX = 1.86;
+const DOOR_X_MIN = -0.46;
+const DOOR_X_MAX = 0.64;
+const MID_WIN_X_MIN = -0.38;
+const MID_WIN_X_MAX = 0.56;
+const REAR_WIN_X_MIN = -2.26;
+const REAR_WIN_X_MAX = -0.58;
 
-const BEACON_X = 1.04;
-const BEACON_Z = -0.22;
-const BEACON_BASE_Y = 1.950;
-const BEACON_DOME_Y = BEACON_BASE_Y + 0.028;
-const BEACON_ROTOR_Y = BEACON_DOME_Y + 0.044;
-
-type Vec3Tuple = [number, number, number];
-type Quad = [Vec3Tuple, Vec3Tuple, Vec3Tuple, Vec3Tuple];
+type Vec3 = [number, number, number];
+type Quad = [Vec3, Vec3, Vec3, Vec3];
 
 interface BodyStation {
   x: number;
@@ -38,44 +33,179 @@ interface BodyStation {
   wBelt: number;
   wTop: number;
   crown: number;
+  frontWrap: number;
+  rearWrap: number;
+  bonnetCrease: number;
 }
 
-function normalizeGeo(raw: THREE.BufferGeometry): THREE.BufferGeometry {
-  const geo = raw.index ? raw.toNonIndexed() : raw.clone();
-  if (!geo.getAttribute("normal")) {
-    geo.computeVertexNormals();
-  }
-  if (!geo.getAttribute("uv")) {
-    const pos = geo.getAttribute("position");
-    const uvs = new Float32Array(pos.count * 2);
-    for (let i = 0; i < pos.count; i++) {
-      uvs[i * 2] = (pos.getX(i) + 2.6) / 5.2;
-      uvs[i * 2 + 1] = pos.getY(i) / 2.0;
-    }
-    geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
-  }
-  for (const key of Object.keys(geo.attributes)) {
-    if (key !== "position" && key !== "normal" && key !== "uv") {
-      geo.deleteAttribute(key);
-    }
-  }
-  return geo;
+const _vA = new THREE.Vector3();
+const _vB = new THREE.Vector3();
+const _vC = new THREE.Vector3();
+const _e1 = new THREE.Vector3();
+const _e2 = new THREE.Vector3();
+const _faceN = new THREE.Vector3();
+const _nTmp = new THREE.Vector3();
+
+function isFinite3(x: number, y: number, z: number): boolean {
+  return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z);
 }
 
-function mergeList(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+function sanitizeGeo(raw: THREE.BufferGeometry): THREE.BufferGeometry {
+  const src = raw.index ? raw.toNonIndexed() : raw.clone();
+  const posAttr = src.getAttribute("position");
+  if (!posAttr || posAttr.count < 3) {
+    src.dispose();
+    const empty = new THREE.BufferGeometry();
+    empty.setAttribute("position", new THREE.Float32BufferAttribute([], 3));
+    empty.setAttribute("normal", new THREE.Float32BufferAttribute([], 3));
+    empty.setAttribute("uv", new THREE.Float32BufferAttribute([], 2));
+    return empty;
+  }
+
+  if (!src.getAttribute("normal")) {
+    src.computeVertexNormals();
+  }
+  const normAttr = src.getAttribute("normal");
+  const uvAttr = src.getAttribute("uv");
+
+  const outPos: number[] = [];
+  const outNorm: number[] = [];
+  const outUv: number[] = [];
+
+  const triCount = Math.floor(posAttr.count / 3);
+  for (let t = 0; t < triCount; t++) {
+    const i0 = t * 3;
+    const i1 = i0 + 1;
+    const i2 = i0 + 2;
+
+    const ax = posAttr.getX(i0);
+    const ay = posAttr.getY(i0);
+    const az = posAttr.getZ(i0);
+    const bx = posAttr.getX(i1);
+    const by = posAttr.getY(i1);
+    const bz = posAttr.getZ(i1);
+    const cx = posAttr.getX(i2);
+    const cy = posAttr.getY(i2);
+    const cz = posAttr.getZ(i2);
+
+    if (!isFinite3(ax, ay, az) || !isFinite3(bx, by, bz) || !isFinite3(cx, cy, cz)) {
+      continue;
+    }
+
+    _vA.set(ax, ay, az);
+    _vB.set(bx, by, bz);
+    _vC.set(cx, cy, cz);
+    _e1.subVectors(_vB, _vA);
+    _e2.subVectors(_vC, _vA);
+    _faceN.crossVectors(_e1, _e2);
+    const areaSq = _faceN.lengthSq();
+    if (!Number.isFinite(areaSq) || areaSq < 1e-13) {
+      continue;
+    }
+    _faceN.divideScalar(Math.sqrt(areaSq));
+
+    const verts = [i0, i1, i2];
+    const coords: [number, number, number][] = [
+      [ax, ay, az],
+      [bx, by, bz],
+      [cx, cy, cz],
+    ];
+
+    for (let k = 0; k < 3; k++) {
+      const idx = verts[k];
+      const [px, py, pz] = coords[k];
+      outPos.push(px, py, pz);
+
+      if (normAttr) {
+        const nx = normAttr.getX(idx);
+        const ny = normAttr.getY(idx);
+        const nz = normAttr.getZ(idx);
+        if (isFinite3(nx, ny, nz)) {
+          _nTmp.set(nx, ny, nz);
+          const lenSq = _nTmp.lengthSq();
+          if (lenSq > 1e-8) {
+            _nTmp.divideScalar(Math.sqrt(lenSq));
+          } else {
+            _nTmp.copy(_faceN);
+          }
+        } else {
+          _nTmp.copy(_faceN);
+        }
+      } else {
+        _nTmp.copy(_faceN);
+      }
+      outNorm.push(_nTmp.x, _nTmp.y, _nTmp.z);
+
+      let u = (px + 2.6) / 5.2;
+      let v = py / 2.0;
+      if (uvAttr) {
+        const su = uvAttr.getX(idx);
+        const sv = uvAttr.getY(idx);
+        if (Number.isFinite(su) && Number.isFinite(sv)) {
+          u = su;
+          v = sv;
+        }
+      }
+      outUv.push(u, v);
+    }
+  }
+
+  src.dispose();
+  const clean = new THREE.BufferGeometry();
+  clean.setAttribute("position", new THREE.Float32BufferAttribute(outPos, 3));
+  clean.setAttribute("normal", new THREE.Float32BufferAttribute(outNorm, 3));
+  clean.setAttribute("uv", new THREE.Float32BufferAttribute(outUv, 2));
+  return clean;
+}
+
+function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   if (parts.length === 0) {
-    return new THREE.BufferGeometry();
+    const empty = new THREE.BufferGeometry();
+    empty.setAttribute("position", new THREE.Float32BufferAttribute([], 3));
+    empty.setAttribute("normal", new THREE.Float32BufferAttribute([], 3));
+    empty.setAttribute("uv", new THREE.Float32BufferAttribute([], 2));
+    return empty;
   }
-  const normalized = parts.map((g) => {
-    const n = normalizeGeo(g);
+  const normalized: THREE.BufferGeometry[] = [];
+  for (const g of parts) {
+    const clean = sanitizeGeo(g);
     g.dispose();
-    return n;
-  });
+    if (clean.getAttribute("position").count >= 3) {
+      normalized.push(clean);
+    } else {
+      clean.dispose();
+    }
+  }
+  if (normalized.length === 0) {
+    const empty = new THREE.BufferGeometry();
+    empty.setAttribute("position", new THREE.Float32BufferAttribute([], 3));
+    empty.setAttribute("normal", new THREE.Float32BufferAttribute([], 3));
+    empty.setAttribute("uv", new THREE.Float32BufferAttribute([], 2));
+    return empty;
+  }
   const merged = mergeGeometries(normalized, false);
   for (const g of normalized) {
     g.dispose();
   }
-  return merged ?? new THREE.BufferGeometry();
+  return merged ?? sanitizeGeo(new THREE.BufferGeometry());
+}
+
+function transformGeo(
+  g: THREE.BufferGeometry,
+  px: number,
+  py: number,
+  pz: number,
+  rx = 0,
+  ry = 0,
+  rz = 0,
+): THREE.BufferGeometry {
+  if (rx !== 0 || ry !== 0 || rz !== 0) {
+    g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
+  }
+  if (px !== 0 || py !== 0 || pz !== 0) {
+    g.translate(px, py, pz);
+  }
+  return g;
 }
 
 function addBox(
@@ -91,11 +221,53 @@ function addBox(
   rz = 0,
 ): void {
   const g = new THREE.BoxGeometry(sx, sy, sz);
-  if (rx !== 0 || ry !== 0 || rz !== 0) {
-    g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
-  }
-  g.translate(px, py, pz);
-  list.push(g);
+  list.push(transformGeo(g, px, py, pz, rx, ry, rz));
+}
+
+function addRoundedBox(
+  list: THREE.BufferGeometry[],
+  sx: number,
+  sy: number,
+  sz: number,
+  radius: number,
+  bevel: number,
+  px: number,
+  py: number,
+  pz: number,
+  rx = 0,
+  ry = 0,
+  rz = 0,
+  curveSegments = 5,
+): void {
+  const b = Math.min(bevel, sx * 0.22, sy * 0.22, sz * 0.22);
+  const w = Math.max(0.002, sx - b * 2);
+  const h = Math.max(0.002, sy - b * 2);
+  const d = Math.max(0.002, sz - b * 2);
+  const r = Math.min(radius, w * 0.45, h * 0.45);
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw + r, -hh);
+  shape.lineTo(hw - r, -hh);
+  shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
+  shape.lineTo(hw, hh - r);
+  shape.quadraticCurveTo(hw, hh, hw - r, hh);
+  shape.lineTo(-hw + r, hh);
+  shape.quadraticCurveTo(-hw, hh, -hw, hh - r);
+  shape.lineTo(-hw, -hh + r);
+  shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth: d,
+    bevelEnabled: b > 0.0004,
+    bevelThickness: b,
+    bevelSize: b,
+    bevelSegments: 2,
+    curveSegments,
+  });
+  g.translate(0, 0, -d * 0.5);
+  list.push(transformGeo(g, px, py, pz, rx, ry, rz));
 }
 
 function addCylinder(
@@ -110,13 +282,22 @@ function addCylinder(
   rx = 0,
   ry = 0,
   rz = 0,
+  openEnded = false,
 ): void {
-  const g = new THREE.CylinderGeometry(rTop, rBot, height, radialSegs);
-  if (rx !== 0 || ry !== 0 || rz !== 0) {
-    g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
-  }
-  g.translate(px, py, pz);
-  list.push(g);
+  const g = new THREE.CylinderGeometry(rTop, rBot, height, radialSegs, 1, openEnded);
+  list.push(transformGeo(g, px, py, pz, rx, ry, rz));
+}
+
+function addTube(
+  list: THREE.BufferGeometry[],
+  pts: Vec3[],
+  radius: number,
+  tubularSegs: number,
+  radialSegs: number,
+  closed = false,
+): void {
+  const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)), closed);
+  list.push(new THREE.TubeGeometry(curve, tubularSegs, radius, radialSegs, closed));
 }
 
 function buildQuadStrip(quads: Quad[]): THREE.BufferGeometry {
@@ -145,7 +326,7 @@ function archLiftY(x: number, baseBot: number): number {
   for (const ax of [REAR_AXLE_X, FRONT_AXLE_X]) {
     const dx = x - ax;
     if (Math.abs(dx) < ARCH_R) {
-      const yArc = WHEEL_R + Math.sqrt(ARCH_R * ARCH_R - dx * dx);
+      const yArc = WHEEL_R + Math.sqrt(Math.max(0, ARCH_R * ARCH_R - dx * dx));
       if (yArc > yMin) {
         yMin = yArc;
       }
@@ -157,102 +338,148 @@ function archLiftY(x: number, baseBot: number): number {
 function isInWheelArchSpan(x0: number, x1: number): boolean {
   const xm = (x0 + x1) * 0.5;
   return (
-    Math.abs(xm - REAR_AXLE_X) < ARCH_R - 0.005 ||
-    Math.abs(xm - FRONT_AXLE_X) < ARCH_R - 0.005
+    Math.abs(xm - REAR_AXLE_X) < ARCH_R - 0.004 ||
+    Math.abs(xm - FRONT_AXLE_X) < ARCH_R - 0.004
   );
 }
 
-function sampleRing(st: BodyStation): Vec3Tuple[] {
-  const { x, yBot, yBelt, yTop, wBot, wBelt, wTop, crown } = st;
-  const yArch = archLiftY(x, yBot);
-  const y3Base = yBot + Math.min(0.085, (yBelt - yBot) * 0.14);
-  const y3 = Math.max(y3Base, yArch + 0.018);
-  const y4Base = y3Base + (yBelt - y3Base) * 0.44;
-  const y4 = Math.min(yBelt - 0.04, Math.max(y4Base, y3 + (yBelt - y3) * 0.46));
-  const y6 = yBelt + (yTop - yBelt) * 0.50;
-  const y7 = yBelt + (yTop - yBelt) * 0.84;
-  const y8 = yBelt + (yTop - yBelt) * 0.95;
+function buildBodyStations(): BodyStation[] {
+  const raw: Array<[number, number, number, number, number, number, number, number, number, number, number]> = [
+    // x, yBot, yBelt, yTop, wBot, wBelt, wTop, crown, frontWrap, rearWrap, bonnetCrease
+    [-2.565, 0.44, 1.15, 1.845, 0.785, 0.815, 0.725, 0.012, 0, 0.032, 0],
+    [-2.548, 0.37, 1.155, 1.895, 0.875, 0.902, 0.815, 0.018, 0, 0.026, 0],
+    [-2.515, 0.33, 1.16, 1.925, 0.922, 0.946, 0.858, 0.022, 0, 0.018, 0],
+    [-2.45, 0.305, 1.16, 1.94, 0.946, 0.97, 0.882, 0.024, 0, 0.008, 0],
+    [-2.35, 0.3, 1.16, 1.942, 0.954, 0.976, 0.888, 0.025, 0, 0, 0],
+    [REAR_WIN_X_MIN, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [-1.97, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [-1.93, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [-1.87, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [-1.79, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [-1.68, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [REAR_AXLE_X, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [-1.44, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [-1.33, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [-1.25, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [-1.19, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [-1.15, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [-0.86, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [REAR_WIN_X_MAX, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [DOOR_X_MIN, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [MID_WIN_X_MIN, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [0.09, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [MID_WIN_X_MAX, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [DOOR_X_MAX, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [CAB_WIN_X_MIN, 0.3, 1.16, 1.942, 0.955, 0.977, 0.888, 0.025, 0, 0, 0],
+    [1.04, 0.3, 1.16, 1.930, 0.955, 0.977, 0.884, 0.022, 0, 0, 0],
+    [1.21, 0.3, 1.16, 1.912, 0.955, 0.976, 0.872, 0.020, 0, 0, 0],
+    [1.26, 0.3, 1.16, 1.900, 0.954, 0.974, 0.864, 0.018, 0, 0, 0],
+    [1.32, 0.3, 1.16, 1.880, 0.953, 0.973, 0.854, 0.016, 0, 0, 0],
+    [WS_X_TOP, 0.3, 1.16, 1.845, 0.952, 0.972, 0.844, 0.014, 0, 0, 0],
+    [1.46, 0.3, 1.16, 1.758, 0.950, 0.970, 0.856, 0.011, 0, 0, 0],
+    [1.54, 0.3, 1.16, 1.672, 0.948, 0.967, 0.868, 0.009, 0, 0, 0],
+    [FRONT_AXLE_X, 0.3, 1.16, 1.588, 0.946, 0.964, 0.878, 0.008, 0, 0, 0],
+    [1.70, 0.3, 1.16, 1.504, 0.943, 0.961, 0.888, 0.008, 0, 0, 0],
+    [1.78, 0.3, 1.16, 1.422, 0.939, 0.956, 0.896, 0.009, 0, 0, 0],
+    [CAB_WIN_X_MAX, 0.3, 1.158, 1.344, 0.935, 0.950, 0.902, 0.010, 0, 0, 0],
+    [1.92, 0.3, 1.154, 1.290, 0.931, 0.946, 0.904, 0.012, 0, 0, 0],
+    [WS_X_BOT, 0.3, 1.148, 1.238, 0.927, 0.942, 0.905, 0.014, 0.002, 0, 0],
+    [2.03, 0.3, 1.125, 1.216, 0.922, 0.938, 0.896, 0.018, 0.008, 0, 0.004],
+    [2.12, 0.305, 1.082, 1.182, 0.910, 0.928, 0.878, 0.022, 0.016, 0, 0.010],
+    [2.24, 0.315, 1.022, 1.132, 0.892, 0.912, 0.852, 0.023, 0.028, 0, 0.012],
+    [2.36, 0.325, 0.960, 1.072, 0.866, 0.888, 0.818, 0.021, 0.044, 0, 0.010],
+    [2.46, 0.34, 0.895, 1.005, 0.830, 0.854, 0.774, 0.017, 0.062, 0, 0.006],
+    [2.525, 0.36, 0.835, 0.942, 0.785, 0.812, 0.722, 0.012, 0.078, 0, 0.002],
+    [2.56, 0.385, 0.775, 0.882, 0.730, 0.758, 0.665, 0.008, 0.088, 0, 0],
+    [2.572, 0.42, 0.725, 0.825, 0.655, 0.680, 0.595, 0.005, 0.092, 0, 0],
+  ];
 
-  const w4 = wBot + (wBelt - wBot) * 0.52;
-  const w6 = wBelt + (wTop - wBelt) * 0.48;
-  const w7 = wBelt + (wTop - wBelt) * 0.89;
+  return raw.map(
+    ([x, yBot, yBelt, yTop, wBot, wBelt, wTop, crown, frontWrap, rearWrap, bonnetCrease]) => ({
+      x,
+      yBot,
+      yBelt,
+      yTop,
+      wBot,
+      wBelt,
+      wTop,
+      crown,
+      frontWrap,
+      rearWrap,
+      bonnetCrease,
+    }),
+  );
+}
+
+function sampleRing(st: BodyStation): Vec3[] {
+  const { x, yBot, yBelt, yTop, wBot, wBelt, wTop, crown, frontWrap, rearWrap, bonnetCrease } = st;
+  const yArch = archLiftY(x, yBot);
+  const availLow = Math.max(0.18, yBelt - yArch);
+
+  const y3 = Math.max(yBot + 0.055, yArch + Math.min(0.024, availLow * 0.12));
+  const y4 = Math.max(y3 + 0.032, Math.min(yBelt - 0.14, yBot + 0.19));
+  const y5 = y4 + (yBelt - y4) * 0.48;
+  const y6 = Math.max(y5 + 0.035, yBelt - Math.min(0.068, (yBelt - y4) * 0.34));
+
+  const yWinSpan = Math.max(0.06, yTop - yBelt);
+  const yWinTop = yBelt + yWinSpan * 0.835;
+  const y8 = yBelt + (yWinTop - yBelt) * 0.35;
+  const y9 = yBelt + (yWinTop - yBelt) * 0.70;
+  const y11 = yBelt + yWinSpan * 0.935;
+  const y12 = yTop - Math.min(0.006, yWinSpan * 0.025);
+
+  const swageBulge = x < 2.25 && x > -2.42 ? 0.007 : 0.002;
+  const w4 = wBot + (wBelt - wBot) * 0.42;
+  const w5 = wBot + (wBelt - wBot) * 0.88 + 0.006;
+  const w6 = wBelt + swageBulge;
+  const w8 = wBelt + (wTop - wBelt) * 0.28;
+  const w9 = wBelt + (wTop - wBelt) * 0.62;
+  const w10 = wBelt + (wTop - wBelt) * 0.90;
+  const w11 = wTop * 0.992;
+  const w12 = wTop * 0.912;
+
+  const isCargoRoof = x > -2.42 && x < 1.24;
+  const ditchDip = isCargoRoof ? -0.005 : 0;
 
   const rightHalf: Array<[number, number]> = [
     [0, yBot], // 0: bottom center
-    [wBot * 0.74, yBot], // 1: underbody outer edge
-    [wBot * 0.96, yArch], // 2: lower sill / arch lip
-    [wBot, y3], // 3: sill top / doorway bottom
-    [w4, y4], // 4: lower body mid
-    [wBelt, yBelt], // 5: beltline / window sill
-    [w6, y6], // 6: upper side mid
-    [w7, y7], // 7: window top / doorway header
-    [wTop, y8], // 8: cant rail outer
-    [wTop * 0.87, yTop], // 9: cant rail top / A-pillar inner edge
-    [wTop * 0.45, yTop + crown * 0.76], // 10: roof mid
-    [0, yTop + crown], // 11: roof crown
+    [wBot * 0.72, yBot], // 1: underbody edge
+    [wBot * 0.935, yArch], // 2: lower sill / arch lip
+    [wBot * 0.985, y3], // 3: rocker cladding bottom
+    [w4, y4], // 4: rocker cladding top crease
+    [w5, y5], // 5: mid lower flank convex belly
+    [w6, y6], // 6: sculpted shoulder swage line
+    [wBelt, yBelt], // 7: beltline / window sill
+    [w8, y8], // 8: window lower-mid
+    [w9, y9], // 9: window upper-mid
+    [w10, yWinTop], // 10: window top header
+    [w11, y11], // 11: cant-rail outer curve
+    [w12, y12], // 12: cant-rail top / A-pillar edge
+    [wTop * 0.76, yTop + crown * 0.34 + ditchDip + bonnetCrease * 0.55], // 13: roof ditch / bonnet crease
+    [wTop * 0.40, yTop + crown * 0.80 + bonnetCrease], // 14: roof mid-crown / bonnet bulge
+    [0, yTop + crown + bonnetCrease * 0.45], // 15: roof / bonnet centerline
   ];
 
-  const ring: Vec3Tuple[] = [];
+  const maxW = Math.max(0.5, wBelt);
+  const wrapX = (zAbs: number): number => {
+    const t = Math.min(1, zAbs / maxW);
+    const t2 = t * t;
+    return x - frontWrap * t2 + rearWrap * t2;
+  };
+
+  const ring: Vec3[] = [];
   for (let i = 0; i < rightHalf.length; i++) {
-    ring.push([x, rightHalf[i][1], rightHalf[i][0]]);
+    const z = rightHalf[i][0];
+    ring.push([wrapX(z), rightHalf[i][1], z]);
   }
   for (let i = rightHalf.length - 2; i >= 1; i--) {
-    ring.push([x, rightHalf[i][1], -rightHalf[i][0]]);
+    const z = rightHalf[i][0];
+    ring.push([wrapX(z), rightHalf[i][1], -z]);
   }
   return ring;
 }
 
-function buildBodyStations(): BodyStation[] {
-  const specs: Array<[number, number, number, number, number, number, number, number]> = [
-    // x, yBot, yBelt, yTop, wBot, wBelt, wTop, crown
-    [-2.56, 0.37, 1.14, 1.87, 0.83, 0.86, 0.77, 0.012],
-    [-2.53, 0.34, 1.15, 1.91, 0.90, 0.93, 0.84, 0.018],
-    [-2.46, 0.31, 1.16, 1.94, 0.945, 0.968, 0.878, 0.023],
-    [-2.32, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [-1.965, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [-1.90, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [-1.80, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [-1.68, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [-1.56, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [-1.44, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [-1.32, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [-1.22, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [-1.155, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [-0.82, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [DOOR_X_MIN, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [0.09, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [DOOR_X_MAX, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [CAB_WIN_X_MIN, 0.30, 1.16, 1.945, 0.955, 0.975, 0.885, 0.025],
-    [1.08, 0.30, 1.16, 1.935, 0.955, 0.975, 0.880, 0.024],
-    [1.215, 0.30, 1.16, 1.915, 0.955, 0.975, 0.868, 0.022],
-    [1.30, 0.30, 1.16, 1.890, 0.953, 0.972, 0.852, 0.018],
-    [WS_X_TOP, 0.30, 1.16, 1.840, 0.952, 0.970, 0.838, 0.014],
-    [1.50, 0.30, 1.16, 1.720, 0.950, 0.968, 0.854, 0.010],
-    [1.62, 0.30, 1.16, 1.590, 0.946, 0.964, 0.870, 0.008],
-    [1.74, 0.30, 1.16, 1.460, 0.942, 0.958, 0.886, 0.008],
-    [CAB_WIN_X_MAX, 0.30, 1.16, 1.340, 0.936, 0.950, 0.900, 0.010],
-    [WS_X_BOT, 0.30, 1.15, 1.240, 0.928, 0.942, 0.905, 0.014],
-    [2.025, 0.30, 1.12, 1.215, 0.922, 0.938, 0.895, 0.018],
-    [2.18, 0.31, 1.04, 1.150, 0.902, 0.920, 0.865, 0.022],
-    [2.34, 0.32, 0.95, 1.070, 0.870, 0.892, 0.822, 0.020],
-    [2.46, 0.34, 0.86, 0.980, 0.822, 0.848, 0.768, 0.016],
-    [2.53, 0.36, 0.78, 0.890, 0.760, 0.790, 0.705, 0.010],
-    [2.57, 0.39, 0.72, 0.820, 0.700, 0.730, 0.645, 0.006],
-  ];
-
-  return specs.map(([x, yBot, yBelt, yTop, wBot, wBelt, wTop, crown]) => ({
-    x,
-    yBot,
-    yBelt,
-    yTop,
-    wBot,
-    wBelt,
-    wTop,
-    crown,
-  }));
-}
-
-function buildCapGeo(ring: Vec3Tuple[], isFront: boolean): THREE.BufferGeometry {
+function buildDomedCap(ring: Vec3[], isFront: boolean, domeDepth: number): THREE.BufferGeometry {
   const m = ring.length;
   let cx = 0;
   let cy = 0;
@@ -266,19 +493,42 @@ function buildCapGeo(ring: Vec3Tuple[], isFront: boolean): THREE.BufferGeometry 
   cy /= m;
   cz /= m;
 
+  const sign = isFront ? 1 : -1;
+  const midRing: Vec3[] = ring.map((p) => [
+    p[0] * 0.55 + cx * 0.45 + sign * domeDepth * 0.65,
+    p[1] * 0.55 + cy * 0.45,
+    p[2] * 0.55 + cz * 0.45,
+  ]);
+  const center: Vec3 = [cx + sign * domeDepth, cy, cz];
+
   const positions: number[] = [];
   const uvs: number[] = [];
+
   for (let j = 0; j < m; j++) {
-    const a = ring[j];
-    const b = ring[(j + 1) % m];
+    const jNext = (j + 1) % m;
+    const o0 = ring[j];
+    const o1 = ring[jNext];
+    const m0 = midRing[j];
+    const m1 = midRing[jNext];
+
     if (isFront) {
-      positions.push(cx, cy, cz, b[0], b[1], b[2], a[0], a[1], a[2]);
-      uvs.push(0.5, 0.5, b[2] * 0.5 + 0.5, b[1] * 0.5, a[2] * 0.5 + 0.5, a[1] * 0.5);
+      positions.push(
+        o0[0], o0[1], o0[2], m0[0], m0[1], m0[2], o1[0], o1[1], o1[2],
+        m0[0], m0[1], m0[2], m1[0], m1[1], m1[2], o1[0], o1[1], o1[2],
+        center[0], center[1], center[2], m1[0], m1[1], m1[2], m0[0], m0[1], m0[2],
+      );
     } else {
-      positions.push(cx, cy, cz, a[0], a[1], a[2], b[0], b[1], b[2]);
-      uvs.push(0.5, 0.5, a[2] * 0.5 + 0.5, a[1] * 0.5, b[2] * 0.5 + 0.5, b[1] * 0.5);
+      positions.push(
+        o0[0], o0[1], o0[2], o1[0], o1[1], o1[2], m0[0], m0[1], m0[2],
+        m0[0], m0[1], m0[2], o1[0], o1[1], o1[2], m1[0], m1[1], m1[2],
+        center[0], center[1], center[2], m0[0], m0[1], m0[2], m1[0], m1[1], m1[2],
+      );
+    }
+    for (let k = 0; k < 9; k++) {
+      uvs.push(0.5, 0.5);
     }
   }
+
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
@@ -286,35 +536,17 @@ function buildCapGeo(ring: Vec3Tuple[], isFront: boolean): THREE.BufferGeometry 
   return geo;
 }
 
-function addRibPanel(
-  parts: THREE.BufferGeometry[],
-  x0: number,
-  x1: number,
-  yBot: number,
-  yTop: number,
-  zBot: number,
-  zTop: number,
-  side: 1 | -1,
-  protrusion: number,
-): void {
-  const xm = (x0 + x1) * 0.5;
-  const len = x1 - x0;
-  const ym = (yBot + yTop) * 0.5;
-  const h = yTop - yBot;
-  const zm = ((zBot + zTop) * 0.5 + protrusion) * side;
-  const tiltX = Math.atan2((zTop - zBot) * side, h);
-  addBox(parts, len, h, protrusion * 2.1, xm, ym, zm, -tiltX, 0, 0);
-}
-
-function buildLoftedBody(
+function buildBodyShell(
   bodyPaintParts: THREE.BufferGeometry[],
   trimParts: THREE.BufferGeometry[],
+  panelGapParts: THREE.BufferGeometry[],
   glassCabParts: THREE.BufferGeometry[],
+  glassPrivacyParts: THREE.BufferGeometry[],
 ): void {
   const stations = buildBodyStations();
   const rings = stations.map(sampleRing);
   const n = rings.length;
-  const m = rings[0].length;
+  const m = rings[0].length; // 30
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -331,23 +563,22 @@ function buildLoftedBody(
   for (let i = 0; i < n - 1; i++) {
     const x0 = stations[i].x;
     const x1 = stations[i + 1].x;
-    const inDoorX = x0 >= DOOR_X_MIN - 1e-4 && x1 <= DOOR_X_MAX + 1e-4;
     const inArchX = isInWheelArchSpan(x0, x1);
     const inWsX = x0 >= WS_X_TOP - 1e-4 && x1 <= WS_X_BOT + 1e-4;
     const inCabWinX = x0 >= CAB_WIN_X_MIN - 1e-4 && x1 <= CAB_WIN_X_MAX + 1e-4;
+    const inMidWinX = x0 >= MID_WIN_X_MIN - 1e-4 && x1 <= MID_WIN_X_MAX + 1e-4;
+    const inRearWinX = x0 >= REAR_WIN_X_MIN - 1e-4 && x1 <= REAR_WIN_X_MAX + 1e-4;
+    const inSideWinX = inCabWinX || inMidWinX || inRearWinX;
 
     for (let j = 0; j < m; j++) {
       const jNext = (j + 1) % m;
-      if (inDoorX && j >= 3 && j <= 6) {
-        continue;
-      }
       if (inArchX && (j === 1 || j === m - 2)) {
         continue;
       }
-      if (inWsX && j >= 9 && j <= 12) {
+      if (inWsX && j >= 12 && j <= 17) {
         continue;
       }
-      if (inCabWinX && ((j >= 5 && j <= 6) || (j >= 15 && j <= 16))) {
+      if (inSideWinX && ((j >= 7 && j <= 9) || (j >= 20 && j <= 22))) {
         continue;
       }
       const p00 = i * m + j;
@@ -364,32 +595,36 @@ function buildLoftedBody(
   shellGeo.setIndex(indices);
   shellGeo.computeVertexNormals();
 
-  bodyPaintParts.push(shellGeo, buildCapGeo(rings[0], false), buildCapGeo(rings[n - 1], true));
+  bodyPaintParts.push(
+    shellGeo,
+    buildDomedCap(rings[0], false, 0.012),
+    buildDomedCap(rings[n - 1], true, 0.012),
+  );
 
-  // --- Windscreen glass & black rubber gasket built directly from loft opening ---
+  // --- Windscreen curved glass, black ceramic frit & perimeter rubber gasket ---
   const wsStartIdx = stations.findIndex((s) => Math.abs(s.x - WS_X_TOP) < 1e-4);
   const wsEndIdx = stations.findIndex((s) => Math.abs(s.x - WS_X_BOT) < 1e-4);
 
   const wsPos: number[] = [];
   const wsUvs: number[] = [];
   const wsIdx: number[] = [];
-  const wsSegU = 12;
+  const wsSegU = 16;
   const wsRows = wsEndIdx - wsStartIdx;
 
   for (let ir = 0; ir <= wsRows; ir++) {
     const r = rings[wsStartIdx + ir];
-    const pRight = r[9];
-    const pLeft = r[13];
-    const pCrown = r[11];
+    const pRight = r[12];
+    const pLeft = r[18];
+    const pCrown = r[15];
     const vFrac = ir / wsRows;
     for (let iu = 0; iu <= wsSegU; iu++) {
       const uFrac = iu / wsSegU;
-      const t = 1 - uFrac * 2; // +1 at right (+z) to -1 at left (-z)
+      const t = 1 - uFrac * 2;
       const z = pLeft[2] + (pRight[2] - pLeft[2]) * (1 - uFrac);
       const crownLift = (pCrown[1] - pRight[1]) * (1 - t * t);
-      const bulge = 0.020 * (1 - t * t);
-      const px = pRight[0] + bulge * 0.72 - 0.005;
-      const py = pRight[1] + crownLift + bulge * 0.55 - 0.005;
+      const bulge = 0.024 * (1 - t * t);
+      const px = pRight[0] + bulge * 0.72 - 0.006;
+      const py = pRight[1] + crownLift + bulge * 0.56 - 0.006;
       wsPos.push(px, py, z);
       wsUvs.push(uFrac, vFrac);
     }
@@ -410,558 +645,786 @@ function buildLoftedBody(
   wsGeo.computeVertexNormals();
   glassCabParts.push(wsGeo);
 
-  // Windscreen perimeter black gasket / frit reveal
   const wsTrimQuads: Quad[] = [];
-  const gasketW = 0.028;
+  const gasketW = 0.032;
   for (let i = wsStartIdx; i < wsEndIdx; i++) {
     const r0 = rings[i];
     const r1 = rings[i + 1];
-    // Right (+z) A-pillar gasket strip
     wsTrimQuads.push([
-      [r0[9][0] + 0.004, r0[9][1] + 0.004, r0[9][2] + 0.006],
-      [r1[9][0] + 0.004, r1[9][1] + 0.004, r1[9][2] + 0.006],
-      [r1[9][0] + 0.004, r1[9][1] + 0.004, r1[9][2] - gasketW],
-      [r0[9][0] + 0.004, r0[9][1] + 0.004, r0[9][2] - gasketW],
+      [r0[12][0] + 0.004, r0[12][1] + 0.004, r0[12][2] + 0.006],
+      [r1[12][0] + 0.004, r1[12][1] + 0.004, r1[12][2] + 0.006],
+      [r1[12][0] + 0.004, r1[12][1] + 0.004, r1[12][2] - gasketW],
+      [r0[12][0] + 0.004, r0[12][1] + 0.004, r0[12][2] - gasketW],
     ]);
-    // Left (-z) A-pillar gasket strip
     wsTrimQuads.push([
-      [r0[13][0] + 0.004, r0[13][1] + 0.004, r0[13][2] + gasketW],
-      [r1[13][0] + 0.004, r1[13][1] + 0.004, r1[13][2] + gasketW],
-      [r1[13][0] + 0.004, r1[13][1] + 0.004, r1[13][2] - 0.006],
-      [r0[13][0] + 0.004, r0[13][1] + 0.004, r0[13][2] - 0.006],
+      [r0[18][0] + 0.004, r0[18][1] + 0.004, r0[18][2] + gasketW],
+      [r1[18][0] + 0.004, r1[18][1] + 0.004, r1[18][2] + gasketW],
+      [r1[18][0] + 0.004, r1[18][1] + 0.004, r1[18][2] - 0.006],
+      [r0[18][0] + 0.004, r0[18][1] + 0.004, r0[18][2] - 0.006],
     ]);
   }
-  // Top header & bottom cowl gasket strips
-  for (const j of [9, 10, 11, 12]) {
+  for (let j = 12; j <= 17; j++) {
     const t0 = rings[wsStartIdx][j];
     const t1 = rings[wsStartIdx][j + 1];
     wsTrimQuads.push([
-      [t0[0] - 0.005, t0[1] + 0.006, t0[2]],
-      [t0[0] + 0.032, t0[1] - 0.026, t0[2]],
-      [t1[0] + 0.032, t1[1] - 0.026, t1[2]],
-      [t1[0] - 0.005, t1[1] + 0.006, t1[2]],
+      [t0[0] - 0.005, t0[1] + 0.005, t0[2]],
+      [t0[0] + 0.036, t0[1] - 0.030, t0[2]],
+      [t1[0] + 0.036, t1[1] - 0.030, t1[2]],
+      [t1[0] - 0.005, t1[1] + 0.005, t1[2]],
     ]);
     const b0 = rings[wsEndIdx][j];
     const b1 = rings[wsEndIdx][j + 1];
     wsTrimQuads.push([
-      [b0[0] - 0.028, b0[1] + 0.026, b0[2]],
-      [b0[0] + 0.012, b0[1] - 0.002, b0[2]],
-      [b1[0] + 0.012, b1[1] - 0.002, b1[2]],
-      [b1[0] - 0.028, b1[1] + 0.026, b1[2]],
+      [b0[0] - 0.034, b0[1] + 0.030, b0[2]],
+      [b0[0] + 0.014, b0[1] - 0.003, b0[2]],
+      [b1[0] + 0.014, b1[1] - 0.003, b1[2]],
+      [b1[0] - 0.034, b1[1] + 0.030, b1[2]],
     ]);
   }
   trimParts.push(buildQuadStrip(wsTrimQuads));
 
-  // --- Cab side windows (semi-transparent glass recessed into lofted door frames) ---
-  const cabStartIdx = stations.findIndex((s) => Math.abs(s.x - CAB_WIN_X_MIN) < 1e-4);
-  const cabEndIdx = stations.findIndex((s) => Math.abs(s.x - CAB_WIN_X_MAX) < 1e-4);
-  const cabGlassQuads: Quad[] = [];
-  const cabTrimQuads: Quad[] = [];
-  const winInset = 0.014;
+  // --- Side windows (semi-transparent cab windows + deeply tinted mid & rear privacy glass) ---
+  const buildSideWindowBay = (
+    xMin: number,
+    xMax: number,
+    targetGlass: THREE.BufferGeometry[],
+    inset: number,
+    addBacking: boolean,
+  ): void => {
+    const sIdx = stations.findIndex((s) => Math.abs(s.x - xMin) < 1e-4);
+    const eIdx = stations.findIndex((s) => Math.abs(s.x - xMax) < 1e-4);
+    if (sIdx < 0 || eIdx <= sIdx) return;
 
-  for (let i = cabStartIdx; i < cabEndIdx; i++) {
-    const r0 = rings[i];
-    const r1 = rings[i + 1];
-    // Right (+z) cab window glass (j = 5..7)
-    for (const j of [5, 6]) {
-      cabGlassQuads.push([
-        [r0[j][0], r0[j][1], r0[j][2] - winInset],
-        [r1[j][0], r1[j][1], r1[j][2] - winInset],
-        [r1[j + 1][0], r1[j + 1][1], r1[j + 1][2] - winInset],
-        [r0[j + 1][0], r0[j + 1][1], r0[j + 1][2] - winInset],
+    const glassQuads: Quad[] = [];
+    const trimQuads: Quad[] = [];
+    const backQuads: Quad[] = [];
+
+    for (let i = sIdx; i < eIdx; i++) {
+      const r0 = rings[i];
+      const r1 = rings[i + 1];
+
+      // Right (+Z): j = 7, 8, 9
+      for (const j of [7, 8, 9]) {
+        glassQuads.push([
+          [r0[j][0], r0[j][1], r0[j][2] - inset],
+          [r1[j][0], r1[j][1], r1[j][2] - inset],
+          [r1[j + 1][0], r1[j + 1][1], r1[j + 1][2] - inset],
+          [r0[j + 1][0], r0[j + 1][1], r0[j + 1][2] - inset],
+        ]);
+        if (addBacking) {
+          backQuads.push([
+            [r0[j][0], r0[j][1], r0[j][2] - inset - 0.012],
+            [r1[j][0], r1[j][1], r1[j][2] - inset - 0.012],
+            [r1[j + 1][0], r1[j + 1][1], r1[j + 1][2] - inset - 0.012],
+            [r0[j + 1][0], r0[j + 1][1], r0[j + 1][2] - inset - 0.012],
+          ]);
+        }
+      }
+      // Right bottom sill & top header reveals
+      trimQuads.push([
+        r0[7],
+        r1[7],
+        [r1[7][0], r1[7][1], r1[7][2] - inset - 0.008],
+        [r0[7][0], r0[7][1], r0[7][2] - inset - 0.008],
+      ]);
+      trimQuads.push([
+        r0[10],
+        [r0[10][0], r0[10][1], r0[10][2] - inset - 0.008],
+        [r1[10][0], r1[10][1], r1[10][2] - inset - 0.008],
+        r1[10],
+      ]);
+
+      // Left (-Z): j = 20, 21, 22
+      for (const j of [20, 21, 22]) {
+        glassQuads.push([
+          [r0[j][0], r0[j][1], r0[j][2] + inset],
+          [r1[j][0], r1[j][1], r1[j][2] + inset],
+          [r1[j + 1][0], r1[j + 1][1], r1[j + 1][2] + inset],
+          [r0[j + 1][0], r0[j + 1][1], r0[j + 1][2] + inset],
+        ]);
+        if (addBacking) {
+          backQuads.push([
+            [r0[j][0], r0[j][1], r0[j][2] + inset + 0.012],
+            [r1[j][0], r1[j][1], r1[j][2] + inset + 0.012],
+            [r1[j + 1][0], r1[j + 1][1], r1[j + 1][2] + inset + 0.012],
+            [r0[j + 1][0], r0[j + 1][1], r0[j + 1][2] + inset + 0.012],
+          ]);
+        }
+      }
+      // Left bottom sill & top header reveals
+      trimQuads.push([
+        r0[23],
+        [r0[23][0], r0[23][1], r0[23][2] + inset + 0.008],
+        [r1[23][0], r1[23][1], r1[23][2] + inset + 0.008],
+        r1[23],
+      ]);
+      trimQuads.push([
+        r0[20],
+        r1[20],
+        [r1[20][0], r1[20][1], r1[20][2] + inset + 0.008],
+        [r0[20][0], r0[20][1], r0[20][2] + inset + 0.008],
       ]);
     }
-    // Right (+z) bottom sill & top header reveal gaskets
-    cabTrimQuads.push([
-      r0[5],
-      r1[5],
-      [r1[5][0], r1[5][1], r1[5][2] - winInset - 0.008],
-      [r0[5][0], r0[5][1], r0[5][2] - winInset - 0.008],
-    ]);
-    cabTrimQuads.push([
-      r0[7],
-      [r0[7][0], r0[7][1], r0[7][2] - winInset - 0.008],
-      [r1[7][0], r1[7][1], r1[7][2] - winInset - 0.008],
-      r1[7],
-    ]);
 
-    // Left (-z) cab window glass (j = 15..17)
-    for (const j of [15, 16]) {
-      cabGlassQuads.push([
-        [r0[j][0], r0[j][1], r0[j][2] + winInset],
-        [r1[j][0], r1[j][1], r1[j][2] + winInset],
-        [r1[j + 1][0], r1[j + 1][1], r1[j + 1][2] + winInset],
-        [r0[j + 1][0], r0[j + 1][1], r0[j + 1][2] + winInset],
-      ]);
+    // Front & rear vertical window pillar reveals
+    for (const edgeIdx of [sIdx, eIdx]) {
+      const isRearEdge = edgeIdx === sIdx;
+      const r = rings[edgeIdx];
+      for (const j of [7, 8, 9]) {
+        const a0 = r[j];
+        const a1 = r[j + 1];
+        const b0: Vec3 = [a0[0], a0[1], a0[2] - inset - 0.008];
+        const b1: Vec3 = [a1[0], a1[1], a1[2] - inset - 0.008];
+        trimQuads.push(isRearEdge ? [a0, b0, b1, a1] : [a0, a1, b1, b0]);
+      }
+      for (const j of [20, 21, 22]) {
+        const a0 = r[j];
+        const a1 = r[j + 1];
+        const b0: Vec3 = [a0[0], a0[1], a0[2] + inset + 0.008];
+        const b1: Vec3 = [a1[0], a1[1], a1[2] + inset + 0.008];
+        trimQuads.push(isRearEdge ? [a0, b0, b1, a1] : [a0, a1, b1, b0]);
+      }
     }
-    // Left (-z) bottom sill & top header reveal gaskets
-    cabTrimQuads.push([
-      r0[17],
-      [r0[17][0], r0[17][1], r0[17][2] + winInset + 0.008],
-      [r1[17][0], r1[17][1], r1[17][2] + winInset + 0.008],
-      r1[17],
-    ]);
-    cabTrimQuads.push([
-      r0[15],
-      r1[15],
-      [r1[15][0], r1[15][1], r1[15][2] + winInset + 0.008],
-      [r0[15][0], r0[15][1], r0[15][2] + winInset + 0.008],
-    ]);
-  }
-  // B-pillar vertical rubber seal on cab windows
-  for (const j of [5, 6]) {
-    const a0 = rings[cabStartIdx][j];
-    const a1 = rings[cabStartIdx][j + 1];
-    cabTrimQuads.push([
-      a0,
-      [a0[0], a0[1], a0[2] - winInset - 0.008],
-      [a1[0], a1[1], a1[2] - winInset - 0.008],
-      a1,
-    ]);
-  }
-  for (const j of [15, 16]) {
-    const a0 = rings[cabStartIdx][j];
-    const a1 = rings[cabStartIdx][j + 1];
-    cabTrimQuads.push([
-      a0,
-      [a0[0], a0[1], a0[2] + winInset + 0.008],
-      [a1[0], a1[1], a1[2] + winInset + 0.008],
-      a1,
-    ]);
-  }
-  glassCabParts.push(buildQuadStrip(cabGlassQuads));
-  trimParts.push(buildQuadStrip(cabTrimQuads));
 
-  // --- Sliding doorway recessed jambs & rubber weatherstrip ---
-  const doorStartIdx = stations.findIndex((s) => Math.abs(s.x - DOOR_X_MIN) < 1e-4);
-  const doorEndIdx = stations.findIndex((s) => Math.abs(s.x - DOOR_X_MAX) < 1e-4);
-  const jambDepth = 0.082;
-  const jambQuads: Quad[] = [];
-  const rStart = rings[doorStartIdx];
-  const rEnd = rings[doorEndIdx];
+    targetGlass.push(buildQuadStrip(glassQuads));
+    trimParts.push(buildQuadStrip(trimQuads));
+    if (addBacking && backQuads.length > 0) {
+      panelGapParts.push(buildQuadStrip(backQuads));
+    }
+  };
 
-  // Bottom sill (+y normal)
-  jambQuads.push([
-    rStart[3],
-    rEnd[3],
-    [rEnd[3][0], rEnd[3][1], rEnd[3][2] - jambDepth],
-    [rStart[3][0], rStart[3][1], rStart[3][2] - jambDepth],
-  ]);
-  // Top header (-y normal)
-  jambQuads.push([
-    rStart[7],
-    [rStart[7][0], rStart[7][1], rStart[7][2] - jambDepth],
-    [rEnd[7][0], rEnd[7][1], rEnd[7][2] - jambDepth],
-    rEnd[7],
-  ]);
-  // Rear jamb (+x) & Front jamb (-x)
-  for (let j = 3; j <= 6; j++) {
-    const a0 = rStart[j];
-    const a1 = rStart[j + 1];
-    jambQuads.push([
-      a0,
-      [a0[0], a0[1], a0[2] - jambDepth],
-      [a1[0], a1[1], a1[2] - jambDepth],
-      a1,
-    ]);
-    const b0 = rEnd[j];
-    const b1 = rEnd[j + 1];
-    jambQuads.push([
-      b0,
-      b1,
-      [b1[0], b1[1], b1[2] - jambDepth],
-      [b0[0], b0[1], b0[2] - jambDepth],
-    ]);
-  }
-  bodyPaintParts.push(buildQuadStrip(jambQuads));
+  buildSideWindowBay(CAB_WIN_X_MIN, CAB_WIN_X_MAX, glassCabParts, 0.015, false);
+  buildSideWindowBay(MID_WIN_X_MIN, MID_WIN_X_MAX, glassPrivacyParts, 0.013, true);
+  buildSideWindowBay(REAR_WIN_X_MIN, REAR_WIN_X_MAX, glassPrivacyParts, 0.013, true);
 
-  // Black rubber doorway perimeter weatherstrip + recessed plastic step well
-  addBox(trimParts, 1.09, 0.020, 0.020, (DOOR_X_MIN + DOOR_X_MAX) * 0.5, rStart[7][1] - 0.006, rStart[7][2] - 0.048);
-  addBox(trimParts, 0.020, 1.42, 0.020, DOOR_X_MIN + 0.008, 1.10, 0.90);
-  addBox(trimParts, 0.020, 1.42, 0.020, DOOR_X_MAX - 0.008, 1.10, 0.90);
-  addBox(trimParts, 1.08, 0.026, 0.16, (DOOR_X_MIN + DOOR_X_MAX) * 0.5, 0.386, 0.85);
-
-  // --- Ribbed side panels on van body (modern stamped van swage ribs & upper panel blanks) ---
-  // Left (-z) full cargo flank: upper panel blank frame & horizontal stiffening ribs
-  addRibPanel(bodyPaintParts, -2.38, 0.56, 1.74, 1.78, 0.904, 0.896, -1, 0.011);
-  addRibPanel(bodyPaintParts, -2.38, 0.56, 1.21, 1.25, 0.970, 0.966, -1, 0.011);
-  addRibPanel(bodyPaintParts, -2.38, 0.56, 1.01, 1.045, 0.972, 0.974, -1, 0.010);
-  addRibPanel(bodyPaintParts, -2.38, 0.56, 0.80, 0.835, 0.968, 0.971, -1, 0.010);
-  // Vertical panel-blank dividers on left (-z) side
-  for (const vx of [-2.36, -1.04, 0.54]) {
-    addBox(bodyPaintParts, 0.055, 0.53, 0.022, vx, 1.495, -0.935, 0.11, 0, 0);
-  }
-  // Right (+z) rear quarter panel matching ribs (behind sliding doorway)
-  addRibPanel(bodyPaintParts, -2.38, -0.50, 1.74, 1.78, 0.904, 0.896, 1, 0.011);
-  addRibPanel(bodyPaintParts, -2.38, -0.50, 1.21, 1.25, 0.970, 0.966, 1, 0.011);
-  addRibPanel(bodyPaintParts, -2.38, -0.50, 0.80, 0.835, 0.968, 0.971, 1, 0.010);
-  addBox(bodyPaintParts, 0.055, 0.53, 0.022, -2.36, 1.495, 0.935, -0.11, 0, 0);
-  addBox(bodyPaintParts, 0.055, 0.53, 0.022, -0.52, 1.495, 0.935, -0.11, 0, 0);
-
-  // Subtle roof stiffening ribs over cargo bay (stopping before cab beacon zone)
-  for (const rz of [-0.54, -0.27, 0, 0.27, 0.54]) {
-    addBox(bodyPaintParts, 3.16, 0.016, 0.044, -0.78, 1.966 - Math.abs(rz) * 0.024, rz);
+  // Subtle exterior matte-black window B-pillar & C-pillar blackout appliques
+  for (const s of [-1, 1] as const) {
+    // B-pillar blackout trim between cab & mid windows
+    addBox(trimParts, 0.145, 0.61, 0.016, 0.65, 1.48, s * 0.935, s * -0.135, 0, 0);
+    // C-pillar blackout trim between mid & rear windows
+    addBox(trimParts, 0.175, 0.61, 0.016, -0.48, 1.48, s * 0.935, s * -0.135, 0, 0);
+    // Front cab quarter-window vertical divider mullion
+    addBox(trimParts, 0.022, 0.43, 0.018, 1.56, 1.38, s * 0.946, s * -0.14, 0, 0);
+    // Lower window rubber weatherstrip belt trim running full glazing length
+    addBox(trimParts, 4.10, 0.020, 0.018, -0.20, 1.164, s * 0.974);
   }
 
-  // --- Sliding side door (always open: slid back ~0.92 m along -x and out +z) ---
-  const doorX0 = DOOR_X_MIN + 0.008 + DOOR_SLIDE_X;
-  const doorX1 = DOOR_X_MAX - 0.008 + DOOR_SLIDE_X;
-  const doorProfile: Array<[number, number]> = [];
-  for (let j = 3; j <= 7; j++) {
-    const pt = rStart[j];
-    let y = pt[1];
-    if (j === 3) y += 0.006;
-    if (j === 7) y -= 0.006;
-    doorProfile.push([y, pt[2] + DOOR_OUT_Z]);
+  // Subtle cargo roof stiffening beads (stop well behind cab beacon zone x=1.04)
+  for (const rz of [-0.50, -0.25, 0, 0.25, 0.50]) {
+    addBox(bodyPaintParts, 2.88, 0.012, 0.038, -0.84, 1.964 - Math.abs(rz) * 0.024, rz);
   }
-  const doorThick = 0.052;
-  const doorOuterQuads: Quad[] = [];
-  const doorInnerQuads: Quad[] = [];
-
-  for (let k = 0; k < doorProfile.length - 1; k++) {
-    const [y0, z0] = doorProfile[k];
-    const [y1, z1] = doorProfile[k + 1];
-    // Outer painted face (+z)
-    doorOuterQuads.push([
-      [doorX0, y0, z0],
-      [doorX1, y0, z0],
-      [doorX1, y1, z1],
-      [doorX0, y1, z1],
-    ]);
-    // Rear edge (-x)
-    doorOuterQuads.push([
-      [doorX0, y0, z0],
-      [doorX0, y1, z1],
-      [doorX0, y1, z1 - doorThick],
-      [doorX0, y0, z0 - doorThick],
-    ]);
-    // Front edge (+x)
-    doorOuterQuads.push([
-      [doorX1, y0, z0],
-      [doorX1, y0, z0 - doorThick],
-      [doorX1, y1, z1 - doorThick],
-      [doorX1, y1, z1],
-    ]);
-    // Inner dark trim panel (-z)
-    doorInnerQuads.push([
-      [doorX0, y0, z0 - doorThick],
-      [doorX0, y1, z1 - doorThick],
-      [doorX1, y1, z1 - doorThick],
-      [doorX1, y0, z0 - doorThick],
-    ]);
-  }
-  // Top & bottom door thickness caps
-  {
-    const [yb, zb] = doorProfile[0];
-    doorOuterQuads.push([
-      [doorX0, yb, zb],
-      [doorX0, yb, zb - doorThick],
-      [doorX1, yb, zb - doorThick],
-      [doorX1, yb, zb],
-    ]);
-    const [yt, zt] = doorProfile[doorProfile.length - 1];
-    doorOuterQuads.push([
-      [doorX0, yt, zt],
-      [doorX1, yt, zt],
-      [doorX1, yt, zt - doorThick],
-      [doorX0, yt, zt - doorThick],
-    ]);
-  }
-
-  bodyPaintParts.push(buildQuadStrip(doorOuterQuads));
-  trimParts.push(buildQuadStrip(doorInnerQuads));
-
-  // Matching horizontal ribs & upper panel blank on the open sliding door
-  addRibPanel(bodyPaintParts, doorX0 + 0.04, doorX1 - 0.04, 1.72, 1.76, 0.904 + DOOR_OUT_Z, 0.896 + DOOR_OUT_Z, 1, 0.011);
-  addRibPanel(bodyPaintParts, doorX0 + 0.04, doorX1 - 0.04, 1.21, 1.25, 0.970 + DOOR_OUT_Z, 0.966 + DOOR_OUT_Z, 1, 0.011);
-  addRibPanel(bodyPaintParts, doorX0 + 0.04, doorX1 - 0.04, 1.01, 1.045, 0.972 + DOOR_OUT_Z, 0.974 + DOOR_OUT_Z, 1, 0.010);
-  addRibPanel(bodyPaintParts, doorX0 + 0.04, doorX1 - 0.04, 0.80, 0.835, 0.968 + DOOR_OUT_Z, 0.971 + DOOR_OUT_Z, 1, 0.010);
-  addBox(bodyPaintParts, 0.048, 0.51, 0.022, doorX0 + 0.06, 1.485, 0.935 + DOOR_OUT_Z, -0.11, 0, 0);
-  addBox(bodyPaintParts, 0.048, 0.51, 0.022, doorX1 - 0.06, 1.485, 0.935 + DOOR_OUT_Z, -0.11, 0, 0);
-
-  // Sliding door lower black plastic rub strip, exterior handle & roller arms
-  const doorMidX = (doorX0 + doorX1) * 0.5;
-  addBox(trimParts, 1.05, 0.16, 0.026, doorMidX, 0.55, 0.972 + DOOR_OUT_Z);
-  // Exterior vertical-horizontal pull handle near front edge of door
-  addBox(trimParts, 0.14, 0.056, 0.014, doorX1 - 0.12, 1.03, 0.976 + DOOR_OUT_Z);
-  addBox(trimParts, 0.11, 0.032, 0.036, doorX1 - 0.12, 1.03, 0.990 + DOOR_OUT_Z);
-  // Guide roller arms connecting open door back to body track rails
-  addBox(trimParts, 0.055, 0.036, 0.105, doorX0 + 0.03, 0.99, 0.975);
-  addBox(trimParts, 0.065, 0.028, 0.095, doorX1 - 0.06, 0.43, 0.965);
-  addBox(trimParts, 0.055, 0.026, 0.095, doorX1 - 0.06, 1.76, 0.910);
 }
 
-function buildFlightCase(
-  alumParts: THREE.BufferGeometry[],
+function buildWheelArchFlare(
   trimParts: THREE.BufferGeometry[],
-  cx: number,
-  yBase: number,
-  cz: number,
-  sx: number,
-  sy: number,
-  sz: number,
-  rotY: number,
+  panelGapParts: THREE.BufferGeometry[],
+  ax: number,
+  side: 1 | -1,
 ): void {
-  const localAlum: THREE.BufferGeometry[] = [];
-  const localTrim: THREE.BufferGeometry[] = [];
+  // Swept plastic wheel arch cladding molding with flat outer face & beveled edges
+  const segs = 28;
+  const rIn = ARCH_R - 0.008;
+  const rOut = ARCH_R + 0.056;
+  const zInner = side * 0.915;
+  const zBase = side * 0.962;
+  const zOuter = side * 0.990;
 
-  // Brushed aluminium shell
-  addBox(localAlum, sx, sy, sz, 0, sy * 0.5, 0);
+  const profile: Array<[number, number]> = [
+    [rIn, zInner],
+    [rIn, zOuter - side * 0.006],
+    [rIn + 0.012, zOuter],
+    [rOut - 0.010, zOuter - side * 0.004],
+    [rOut, zBase],
+  ];
 
-  // Corrugated horizontal strengthening ribs on all four sides
-  const ribCount = Math.max(3, Math.floor(sy / 0.06));
-  for (let i = 0; i < ribCount; i++) {
-    const ry = sy * (0.16 + (i / Math.max(1, ribCount - 1)) * 0.52);
-    addBox(localAlum, sx - 0.036, 0.011, sz + 0.012, 0, ry, 0);
-    addBox(localAlum, sx + 0.012, 0.011, sz - 0.036, 0, ry, 0);
-  }
+  const quads: Quad[] = [];
+  const aStart = -0.06;
+  const aEnd = Math.PI + 0.06;
+  for (let i = 0; i < segs; i++) {
+    const t0 = i / segs;
+    const t1 = (i + 1) / segs;
+    const a0 = aStart + t0 * (aEnd - aStart);
+    const a1 = aStart + t1 * (aEnd - aStart);
+    const c0 = Math.cos(a0);
+    const s0 = Math.sin(a0);
+    const c1 = Math.cos(a1);
+    const s1 = Math.sin(a1);
 
-  // Lid split tongue-and-groove black valence band
-  const lidY = sy * 0.74;
-  addBox(localTrim, sx + 0.016, 0.018, sz + 0.016, 0, lidY, 0);
-
-  // Reinforced black edge extrusions & 8 rounded corner protectors
-  const edge = 0.022;
-  for (const sxSign of [-1, 1]) {
-    for (const szSign of [-1, 1]) {
-      const px = sxSign * (sx * 0.5 - 0.003);
-      const pz = szSign * (sz * 0.5 - 0.003);
-      addBox(localTrim, edge, sy + 0.008, edge, px, sy * 0.5, pz);
-      for (const py of [0.016, sy - 0.016]) {
-        const corner = new THREE.SphereGeometry(0.022, 10, 8);
-        corner.translate(px, py, pz);
-        localTrim.push(corner);
+    for (let k = 0; k < profile.length - 1; k++) {
+      const [rA, zA] = profile[k];
+      const [rB, zB] = profile[k + 1];
+      const p00: Vec3 = [ax + c0 * rA, Math.max(0.27, WHEEL_R + s0 * rA), zA];
+      const p10: Vec3 = [ax + c1 * rA, Math.max(0.27, WHEEL_R + s1 * rA), zA];
+      const p11: Vec3 = [ax + c1 * rB, Math.max(0.27, WHEEL_R + s1 * rB), zB];
+      const p01: Vec3 = [ax + c0 * rB, Math.max(0.27, WHEEL_R + s0 * rB), zB];
+      if (side === 1) {
+        quads.push([p00, p01, p11, p10]);
+      } else {
+        quads.push([p00, p10, p11, p01]);
       }
     }
   }
-  for (const py of [0.008, sy - 0.008]) {
-    for (const szSign of [-1, 1]) {
-      addBox(localTrim, sx + 0.008, 0.018, 0.018, 0, py, szSign * (sz * 0.5 - 0.002));
-    }
-    for (const sxSign of [-1, 1]) {
-      addBox(localTrim, 0.018, 0.018, sz + 0.008, sxSign * (sx * 0.5 - 0.002), py, 0);
-    }
-  }
+  trimParts.push(buildQuadStrip(quads));
 
-  // Silver butterfly draw-latches & black rubber-grip handle facing +z (doorway)
-  for (const lx of [-sx * 0.28, sx * 0.28]) {
-    addBox(localAlum, 0.046, 0.058, 0.018, lx, lidY, sz * 0.5 + 0.009);
-    addBox(localTrim, 0.028, 0.016, 0.024, lx, lidY + 0.010, sz * 0.5 + 0.012);
+  // Deep dark recessed wheel well liner tub & inner backing wall
+  const tub = new THREE.CylinderGeometry(
+    ARCH_R - 0.002,
+    ARCH_R - 0.002,
+    0.34,
+    24,
+    1,
+    true,
+    -Math.PI * 0.5,
+    Math.PI,
+  );
+  tub.rotateX(Math.PI / 2);
+  tub.translate(ax, WHEEL_R, side * 0.78);
+  panelGapParts.push(tub);
+
+  const backDisc = new THREE.CircleGeometry(ARCH_R, 22, 0, Math.PI);
+  if (side === -1) {
+    backDisc.rotateY(Math.PI);
   }
-  addBox(localTrim, 0.13, 0.020, 0.028, 0, sy * 0.44, sz * 0.5 + 0.024);
-  addBox(localTrim, 0.018, 0.022, 0.028, -0.056, sy * 0.44, sz * 0.5 + 0.012);
-  addBox(localTrim, 0.018, 0.022, 0.028, 0.056, sy * 0.44, sz * 0.5 + 0.012);
-  // Subtle dark identification placard on top lid
-  addBox(localTrim, sx * 0.28, 0.006, sz * 0.18, sx * 0.22, sy + 0.003, sz * 0.18);
+  backDisc.translate(ax, WHEEL_R, side * 0.61);
+  panelGapParts.push(backDisc);
+}
+
+function buildCurvedBumperBar(
+  parts: THREE.BufferGeometry[],
+  xCenter: number,
+  xEdge: number,
+  halfWidth: number,
+  yBot: number,
+  yTop: number,
+  depth: number,
+  isFront: boolean,
+  segs = 18,
+): void {
+  const quads: Quad[] = [];
+  const sign = isFront ? 1 : -1;
+  const profile: Array<[number, number]> = [
+    [yBot, -depth],
+    [yBot, -depth * 0.12],
+    [yBot + (yTop - yBot) * 0.14, 0],
+    [yBot + (yTop - yBot) * 0.84, 0],
+    [yTop, -depth * 0.16],
+    [yTop, -depth],
+  ];
+
+  const ptAt = (u: number, y: number, dOff: number): Vec3 => {
+    const z = u * halfWidth;
+    const curve = u * u;
+    const xFace = xCenter + (xEdge - xCenter) * curve;
+    return [xFace + sign * dOff, y, z];
+  };
+
+  for (let i = 0; i < segs; i++) {
+    const u0 = -1 + (i / segs) * 2;
+    const u1 = -1 + ((i + 1) / segs) * 2;
+    for (let k = 0; k < profile.length - 1; k++) {
+      const [y0, d0] = profile[k];
+      const [y1, d1] = profile[k + 1];
+      const p00 = ptAt(u0, y0, d0);
+      const p10 = ptAt(u1, y0, d0);
+      const p11 = ptAt(u1, y1, d1);
+      const p01 = ptAt(u0, y1, d1);
+      if (isFront) {
+        quads.push([p00, p01, p11, p10]);
+      } else {
+        quads.push([p00, p10, p11, p01]);
+      }
+    }
+  }
+  parts.push(buildQuadStrip(quads));
+}
+
+function buildHeadlightAssembly(
+  side: 1 | -1,
+  trimParts: THREE.BufferGeometry[],
+  chromeParts: THREE.BufferGeometry[],
+  emitterParts: THREE.BufferGeometry[],
+  amberParts: THREE.BufferGeometry[],
+  lensClearParts: THREE.BufferGeometry[],
+): void {
+  const localTrim: THREE.BufferGeometry[] = [];
+  const localChrome: THREE.BufferGeometry[] = [];
+  const localEmit: THREE.BufferGeometry[] = [];
+  const localAmber: THREE.BufferGeometry[] = [];
+  const localLens: THREE.BufferGeometry[] = [];
+
+  // Recessed sculpted headlight housing bowl
+  addRoundedBox(localTrim, 0.13, 0.155, 0.42, 0.032, 0.012, -0.02, 0, 0);
+  // Dark inner projector mask bezel
+  addRoundedBox(localTrim, 0.035, 0.125, 0.37, 0.024, 0.006, 0.024, 0, 0);
+
+  // Outer low-beam projector chrome shroud ring + internal reflector cone
+  const shroud = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.032, 0.0),
+      new THREE.Vector2(0.044, 0.006),
+      new THREE.Vector2(0.046, 0.028),
+      new THREE.Vector2(0.036, 0.034),
+      new THREE.Vector2(0.031, 0.026),
+    ],
+    20,
+  );
+  shroud.rotateZ(-Math.PI / 2);
+  shroud.translate(0.022, -0.004, side * 0.055);
+  localChrome.push(shroud);
+
+  // Inner high-beam parabolic chrome reflector bowl
+  const bowl = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.004, 0.0),
+      new THREE.Vector2(0.024, 0.008),
+      new THREE.Vector2(0.040, 0.024),
+      new THREE.Vector2(0.046, 0.034),
+      new THREE.Vector2(0.041, 0.034),
+      new THREE.Vector2(0.020, 0.012),
+    ],
+    20,
+  );
+  bowl.rotateZ(-Math.PI / 2);
+  bowl.translate(0.018, -0.006, -side * 0.068);
+  localChrome.push(bowl);
+
+  // Chrome horizontal signature spear inside headlamp
+  addBox(localChrome, 0.022, 0.014, 0.34, 0.046, -0.048, -side * 0.01);
+
+  // Emitter 1: Domed glass projector optic lens (low beam)
+  const projLens = new THREE.SphereGeometry(0.031, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  projLens.rotateZ(-Math.PI / 2);
+  projLens.translate(0.044, -0.004, side * 0.055);
+  localEmit.push(projLens);
+
+  // Emitter 2: Inner high-beam reflector core glow
+  const hiCore = new THREE.SphereGeometry(0.024, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  hiCore.rotateZ(-Math.PI / 2);
+  hiCore.translate(0.036, -0.006, -side * 0.068);
+  localEmit.push(hiCore);
+
+  // Emitter 3: Modern French van C-shaped LED DRL light guide tube
+  addTube(
+    localEmit,
+    [
+      [0.052, 0.046, -side * 0.165],
+      [0.054, 0.050, -side * 0.04],
+      [0.050, 0.046, side * 0.11],
+      [0.042, 0.022, side * 0.155],
+      [0.038, -0.034, side * 0.148],
+    ],
+    0.0085,
+    18,
+    8,
+  );
+
+  // Amber outer turn signal lens nestled on outer edge
+  addRoundedBox(localAmber, 0.032, 0.052, 0.052, 0.012, 0.004, 0.034, -0.008, side * 0.168);
+
+  // Outer clear curved polycarbonate headlamp cover
+  addRoundedBox(localLens, 0.024, 0.142, 0.405, 0.028, 0.008, 0.058, 0, 0);
 
   const xf = new THREE.Matrix4()
-    .makeTranslation(cx, yBase, cz)
-    .multiply(new THREE.Matrix4().makeRotationY(rotY));
+    .makeTranslation(2.462, 0.895, side * 0.695)
+    .multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, side * -0.34, 0.14)));
 
-  for (const g of localAlum) {
-    g.applyMatrix4(xf);
-    alumParts.push(g);
-  }
-  for (const g of localTrim) {
-    g.applyMatrix4(xf);
-    trimParts.push(g);
-  }
+  const pushAll = (src: THREE.BufferGeometry[], dst: THREE.BufferGeometry[]): void => {
+    for (const g of src) {
+      g.applyMatrix4(xf);
+      dst.push(g);
+    }
+  };
+  pushAll(localTrim, trimParts);
+  pushAll(localChrome, chromeParts);
+  pushAll(localEmit, emitterParts);
+  pushAll(localAmber, amberParts);
+  pushAll(localLens, lensClearParts);
 }
 
-function buildBeaconDomeGeo(): THREE.BufferGeometry {
-  const pts = [
-    new THREE.Vector2(0.068, 0.0),
-    new THREE.Vector2(0.066, 0.018),
-    new THREE.Vector2(0.063, 0.052),
-    new THREE.Vector2(0.060, 0.074),
-    new THREE.Vector2(0.054, 0.090),
-    new THREE.Vector2(0.042, 0.103),
-    new THREE.Vector2(0.024, 0.111),
-    new THREE.Vector2(0.001, 0.114),
+function buildTaillightAssembly(
+  side: 1 | -1,
+  trimParts: THREE.BufferGeometry[],
+  chromeParts: THREE.BufferGeometry[],
+  emitterParts: THREE.BufferGeometry[],
+  amberParts: THREE.BufferGeometry[],
+  lensClearParts: THREE.BufferGeometry[],
+): void {
+  const localTrim: THREE.BufferGeometry[] = [];
+  const localChrome: THREE.BufferGeometry[] = [];
+  const localEmit: THREE.BufferGeometry[] = [];
+  const localAmber: THREE.BufferGeometry[] = [];
+  const localLens: THREE.BufferGeometry[] = [];
+
+  // Vertical D-pillar sculpted housing hugging rear corner
+  addRoundedBox(localTrim, 0.11, 0.72, 0.155, 0.028, 0.012, 0.01, 0, 0);
+  // Chrome horizontal internal optics dividers
+  addBox(localChrome, 0.045, 0.008, 0.125, -0.032, 0.09, 0);
+  addBox(localChrome, 0.045, 0.008, 0.125, -0.032, -0.10, 0);
+  addBox(localChrome, 0.045, 0.008, 0.125, -0.032, -0.22, 0);
+
+  // Twin vertical LED light-guide signature rails (wrapping slightly onto side corner)
+  addTube(
+    localEmit,
+    [
+      [-0.048, -0.29, side * 0.044],
+      [-0.052, -0.10, side * 0.046],
+      [-0.052, 0.12, side * 0.046],
+      [-0.048, 0.30, side * 0.040],
+      [-0.046, 0.31, -side * 0.032],
+    ],
+    0.011,
+    18,
+    8,
+  );
+  // 3 stacked horizontal LED brake blades in upper & mid chambers
+  for (const by of [0.24, 0.16, -0.02]) {
+    addRoundedBox(localEmit, 0.024, 0.046, 0.088, 0.009, 0.004, -0.048, by, -side * 0.012);
+  }
+  // Lower rear fog/position LED bar
+  addRoundedBox(localEmit, 0.024, 0.055, 0.088, 0.009, 0.004, -0.048, -0.275, -side * 0.012);
+
+  // Amber turn signal LED chamber
+  addRoundedBox(localAmber, 0.024, 0.072, 0.092, 0.010, 0.004, -0.046, -0.155, -side * 0.010);
+
+  // Clear white reverse lamp chamber + chrome reflector behind it
+  addRoundedBox(localChrome, 0.020, 0.056, 0.086, 0.008, 0.003, -0.040, 0.045, -side * 0.010);
+
+  // Outer clear/smoked curved lens cover
+  addRoundedBox(localLens, 0.022, 0.70, 0.145, 0.026, 0.008, -0.055, 0, 0);
+
+  const xf = new THREE.Matrix4()
+    .makeTranslation(-2.495, 1.12, side * 0.875)
+    .multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, side * 0.14, 0)));
+
+  const pushAll = (src: THREE.BufferGeometry[], dst: THREE.BufferGeometry[]): void => {
+    for (const g of src) {
+      g.applyMatrix4(xf);
+      dst.push(g);
+    }
+  };
+  pushAll(localTrim, trimParts);
+  pushAll(localChrome, chromeParts);
+  pushAll(localEmit, emitterParts);
+  pushAll(localAmber, amberParts);
+  pushAll(localLens, lensClearParts);
+}
+
+function buildDoorMirror(
+  side: 1 | -1,
+  trimParts: THREE.BufferGeometry[],
+  chromeParts: THREE.BufferGeometry[],
+  amberParts: THREE.BufferGeometry[],
+): void {
+  // Triangular black A-pillar mounting sail
+  addRoundedBox(trimParts, 0.135, 0.175, 0.036, 0.018, 0.007, 1.67, 1.245, side * 0.954, side * -0.14, side * -0.08, 0);
+
+  // Sculpted upper & lower aerodynamic mirror stalks
+  addTube(
+    trimParts,
+    [
+      [1.66, 1.31, side * 0.96],
+      [1.64, 1.32, side * 1.045],
+      [1.62, 1.315, side * 1.11],
+    ],
+    0.014,
+    10,
+    8,
+  );
+  addTube(
+    trimParts,
+    [
+      [1.66, 1.19, side * 0.96],
+      [1.64, 1.185, side * 1.045],
+      [1.62, 1.205, side * 1.11],
+    ],
+    0.014,
+    10,
+    8,
+  );
+
+  // Rounded aerodynamic commercial vertical mirror head
+  addRoundedBox(trimParts, 0.092, 0.265, 0.152, 0.032, 0.016, 1.608, 1.265, side * 1.132, 0, side * -0.14, 0);
+  // Horizontal split divider between upper main & lower wide-angle blind-spot mirror
+  addBox(trimParts, 0.016, 0.010, 0.132, 1.564, 1.198, side * 1.134, 0, side * -0.14, 0);
+  // Reflective upper & lower mirror glass panes facing -X
+  addRoundedBox(chromeParts, 0.008, 0.165, 0.126, 0.016, 0.002, 1.562, 1.300, side * 1.134, 0, side * -0.14, 0);
+  addRoundedBox(chromeParts, 0.008, 0.056, 0.124, 0.014, 0.002, 1.563, 1.164, side * 1.134, 0, side * -0.14, 0);
+  // Integrated outer LED turn-signal repeater strip
+  addRoundedBox(amberParts, 0.018, 0.018, 0.088, 0.005, 0.003, 1.652, 1.265, side * 1.142, 0, side * -0.14, 0);
+}
+
+function buildWheels(
+  tyreParts: THREE.BufferGeometry[],
+  alloyParts: THREE.BufferGeometry[],
+  chromeParts: THREE.BufferGeometry[],
+  brakeParts: THREE.BufferGeometry[],
+  trimParts: THREE.BufferGeometry[],
+): void {
+  // Realistic 215/65 R16C commercial van tyre profile (outer radius exactly WHEEL_R = 0.345 m)
+  const tyreProfile = [
+    new THREE.Vector2(0.208, -0.094),
+    new THREE.Vector2(0.220, -0.104),
+    new THREE.Vector2(0.254, -0.111),
+    new THREE.Vector2(0.288, -0.113),
+    new THREE.Vector2(0.318, -0.109),
+    new THREE.Vector2(0.336, -0.098),
+    new THREE.Vector2(0.343, -0.084),
+    new THREE.Vector2(0.345, -0.068),
+    new THREE.Vector2(0.345, 0.0),
+    new THREE.Vector2(0.345, 0.068),
+    new THREE.Vector2(0.343, 0.084),
+    new THREE.Vector2(0.336, 0.098),
+    new THREE.Vector2(0.318, 0.109),
+    new THREE.Vector2(0.288, 0.113),
+    new THREE.Vector2(0.254, 0.111),
+    new THREE.Vector2(0.220, 0.104),
+    new THREE.Vector2(0.208, 0.094),
+    new THREE.Vector2(0.208, -0.094),
   ];
-  return new THREE.LatheGeometry(pts, 28);
+
+  // 16-inch outer rim barrel + lip + recessed inner well
+  const barrelProfile = [
+    new THREE.Vector2(0.184, -0.088),
+    new THREE.Vector2(0.211, -0.094),
+    new THREE.Vector2(0.215, -0.086),
+    new THREE.Vector2(0.194, -0.068),
+    new THREE.Vector2(0.188, 0.048),
+    new THREE.Vector2(0.204, 0.078),
+    new THREE.Vector2(0.216, 0.090),
+    new THREE.Vector2(0.212, 0.098),
+    new THREE.Vector2(0.196, 0.096),
+    new THREE.Vector2(0.184, 0.072),
+    new THREE.Vector2(0.176, -0.084),
+  ];
+
+  // Sculpted central hub dish & center cap
+  const hubProfile = [
+    new THREE.Vector2(0.002, 0.025),
+    new THREE.Vector2(0.078, 0.025),
+    new THREE.Vector2(0.082, 0.056),
+    new THREE.Vector2(0.064, 0.068),
+    new THREE.Vector2(0.036, 0.074),
+    new THREE.Vector2(0.034, 0.082),
+    new THREE.Vector2(0.002, 0.085),
+  ];
+
+  const wheelCoords: Array<[number, number, 1 | -1]> = [
+    [FRONT_AXLE_X, WHEEL_R, 1],
+    [FRONT_AXLE_X, WHEEL_R, -1],
+    [REAR_AXLE_X, WHEEL_R, 1],
+    [REAR_AXLE_X, WHEEL_R, -1],
+  ];
+
+  for (const [wx, wy, s] of wheelCoords) {
+    const rotX = s === 1 ? Math.PI / 2 : -Math.PI / 2;
+
+    const tGeo = new THREE.LatheGeometry(tyreProfile, 36);
+    tGeo.rotateX(rotX);
+    tGeo.translate(wx, wy, s * WHEEL_Z);
+    tyreParts.push(tGeo);
+
+    const bGeo = new THREE.LatheGeometry(barrelProfile, 32);
+    bGeo.rotateX(rotX);
+    bGeo.translate(wx, wy, s * WHEEL_Z);
+    alloyParts.push(bGeo);
+
+    const hGeo = new THREE.LatheGeometry(hubProfile, 24);
+    hGeo.rotateX(rotX);
+    hGeo.translate(wx, wy, s * WHEEL_Z);
+    alloyParts.push(hGeo);
+
+    // 5 twin-spoke sculpted alloy spokes + 5 chrome lug bolts
+    for (let k = 0; k < 5; k++) {
+      const baseAngle = (k / 5) * Math.PI * 2 + 0.22;
+
+      for (const pairOff of [-0.145, 0.145]) {
+        const a = baseAngle + pairOff;
+        const rMid = 0.132;
+        const spoke = new THREE.BoxGeometry(0.118, 0.019, 0.022);
+        // Dish spoke gently outward from hub toward rim
+        spoke.rotateY(s * -0.14);
+        spoke.rotateZ(a);
+        spoke.translate(
+          wx + Math.cos(a) * rMid,
+          wy + Math.sin(a) * rMid,
+          s * (WHEEL_Z + 0.064),
+        );
+        alloyParts.push(spoke);
+      }
+
+      // Chrome hex lug bolt
+      const lugAngle = baseAngle;
+      const lug = new THREE.CylinderGeometry(0.010, 0.010, 0.020, 6);
+      lug.rotateX(Math.PI / 2);
+      lug.translate(
+        wx + Math.cos(lugAngle) * 0.056,
+        wy + Math.sin(lugAngle) * 0.056,
+        s * (WHEEL_Z + 0.068),
+      );
+      chromeParts.push(lug);
+    }
+
+    // Rubber valve stem near outer rim
+    const valve = new THREE.CylinderGeometry(0.0045, 0.0055, 0.022, 8);
+    valve.rotateX(Math.PI / 2);
+    valve.translate(wx + 0.174, wy, s * (WHEEL_Z + 0.082));
+    trimParts.push(valve);
+
+    // Ventilated steel brake disc rotor behind spokes
+    const disc = new THREE.CylinderGeometry(0.154, 0.154, 0.018, 24);
+    disc.rotateX(Math.PI / 2);
+    disc.translate(wx, wy, s * (WHEEL_Z - 0.018));
+    brakeParts.push(disc);
+
+    // Brake caliper gripping the rear/front edge of the rotor
+    const calX = wx < 0 ? wx + 0.118 : wx - 0.118;
+    addRoundedBox(trimParts, 0.068, 0.125, 0.056, 0.014, 0.006, calX, wy + 0.025, s * (WHEEL_Z - 0.015));
+  }
 }
 
-function buildBeaconRotorGeo(): THREE.BufferGeometry {
-  // Local origin (0, 0, 0) on dome vertical axis.
-  // Front (+x) concave parabolic reflector dish + bulb core mapped to UV u in [0.05, 0.45] (bright).
-  // Rear (-x) opaque backing shell + top/bottom caps mapped to UV u in [0.55, 0.95] (dark).
-  const segS = 14;
-  const segY = 4;
-  const halfH = 0.028;
-  const halfW = 0.032;
+function buildCabInterior(
+  interiorParts: THREE.BufferGeometry[],
+  seatParts: THREE.BufferGeometry[],
+  chromeParts: THREE.BufferGeometry[],
+  trimParts: THREE.BufferGeometry[],
+  panelGapParts: THREE.BufferGeometry[],
+): void {
+  // Cab floor pan & dark acoustic carpet
+  addBox(interiorParts, 1.44, 0.04, 1.72, 1.32, 0.37, 0);
+  // Cab headliner
+  addBox(interiorParts, 0.78, 0.032, 1.66, 1.00, 1.865, 0);
 
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
+  // Full bulkhead partition wall behind front seats + dark cargo enclosure so no light leaks
+  addBox(interiorParts, 0.05, 1.48, 1.78, 0.62, 1.11, 0);
+  addBox(panelGapParts, 0.06, 0.34, 0.68, 0.625, 1.48, 0); // recessed partition mesh window
+  addBox(panelGapParts, 3.05, 1.42, 1.66, -0.94, 1.12, 0); // opaque dark cargo interior block
 
-  const xFront = (s: number): number => -0.015 + 0.030 * s * s;
-  const xBack = (s: number): number => -0.022 + 0.037 * s * s;
+  // Sculpted dashboard : FLAT TOP DECK right at y = 1.185 around x = 1.70..1.94 (dash strobe mounts here!)
+  addRoundedBox(interiorParts, 0.34, 0.11, 1.68, 0.022, 0.010, 1.81, 1.130, 0);
+  // Level top pad ensuring clean y = 1.185 at x = 1.84 across center/passenger/driver
+  addBox(interiorParts, 0.28, 0.016, 1.62, 1.83, 1.178, 0);
+  // Lower dash fascia & glovebox knee bolster
+  addRoundedBox(interiorParts, 0.30, 0.30, 1.68, 0.022, 0.010, 1.78, 0.94, 0);
+  // Defroster vent strip near base of windscreen
+  addBox(panelGapParts, 0.036, 0.008, 1.12, 1.925, 1.188, 0);
 
-  // 1. Front concave luminous reflector dish (+x normals)
-  const frontStart = 0;
-  for (let iy = 0; iy <= segY; iy++) {
-    const vy = iy / segY;
-    const y = -halfH + vy * (halfH * 2);
-    for (let is = 0; is <= segS; is++) {
-      const us = is / segS;
-      const s = us * 2 - 1;
-      positions.push(xFront(s), y, s * halfW);
-      uvs.push(0.08 + us * 0.34, vy);
+  // Driver instrument cluster binnacle hood (French LHD = -Z side, tucked cleanly behind x = 1.77)
+  addRoundedBox(interiorParts, 0.17, 0.10, 0.38, 0.028, 0.010, 1.70, 1.215, -0.44);
+  addBox(panelGapParts, 0.02, 0.085, 0.32, 1.625, 1.205, -0.44, 0, 0, -0.18);
+  // Subtle chrome twin dial bezels inside cluster
+  for (const dz of [-0.51, -0.37]) {
+    const ring = new THREE.TorusGeometry(0.032, 0.004, 8, 18);
+    ring.rotateY(Math.PI / 2);
+    ring.translate(1.622, 1.205, dz);
+    chromeParts.push(ring);
+  }
+
+  // Center console stack + infotainment screen recess + French van dash-mounted gear shifter
+  addRoundedBox(interiorParts, 0.24, 0.50, 0.34, 0.020, 0.008, 1.68, 0.92, 0.0);
+  addBox(panelGapParts, 0.018, 0.14, 0.22, 1.562, 1.07, 0.0, 0, 0, -0.12);
+  // HVAC vents left/right/center
+  for (const vz of [-0.74, -0.14, 0.14, 0.74]) {
+    addBox(panelGapParts, 0.020, 0.072, 0.072, 1.638, 1.09, vz);
+  }
+  // Dash-mounted gear lever stalk & round shift knob
+  addCylinder(chromeParts, 0.007, 0.008, 0.14, 8, 1.53, 0.92, -0.08, 0, 0, -0.58);
+  const knob = new THREE.SphereGeometry(0.024, 12, 10);
+  knob.translate(1.48, 0.97, -0.08);
+  trimParts.push(knob);
+
+  // Steering column shroud, turn/wiper stalks & 3-spoke sculpted steering wheel (-Z French driver side)
+  addCylinder(interiorParts, 0.036, 0.044, 0.28, 12, 1.58, 1.08, -0.44, 0, 0, -1.16);
+  // Indicator & wiper stalks
+  addCylinder(trimParts, 0.006, 0.007, 0.12, 8, 1.51, 1.12, -0.54, 1.38, 0, 0);
+  addCylinder(trimParts, 0.006, 0.007, 0.12, 8, 1.51, 1.12, -0.34, -1.38, 0, 0);
+
+  // Steering wheel rim & 3 spokes + central airbag boss
+  const wheelXf = new THREE.Matrix4()
+    .makeTranslation(1.445, 1.145, -0.44)
+    .multiply(new THREE.Matrix4().makeRotationZ(0.38));
+
+  const rim = new THREE.TorusGeometry(0.168, 0.017, 12, 28);
+  rim.rotateY(Math.PI / 2);
+  rim.applyMatrix4(wheelXf);
+  trimParts.push(rim);
+
+  const hub = new THREE.CylinderGeometry(0.056, 0.062, 0.044, 16);
+  hub.rotateZ(Math.PI / 2);
+  hub.applyMatrix4(wheelXf);
+  interiorParts.push(hub);
+
+  for (const sa of [Math.PI * 0.5, -0.22, Math.PI + 0.22]) {
+    const spoke = new THREE.BoxGeometry(0.022, 0.028, 0.125);
+    spoke.rotateX(sa);
+    spoke.translate(0, -Math.sin(sa) * 0.088, Math.cos(sa) * 0.088);
+    spoke.applyMatrix4(wheelXf);
+    interiorParts.push(spoke);
+  }
+
+  // Foot pedals (accelerator, brake, clutch)
+  for (const pz of [-0.32, -0.44, -0.56]) {
+    addBox(trimParts, 0.018, 0.075, 0.042, 1.72, 0.52, pz, 0, 0, -0.32);
+  }
+
+  // Helper to build a realistic contoured van seat with bolsters & chrome headrest rods
+  const addContouredSeat = (
+    cz: number,
+    width: number,
+    headrestOffsets: number[],
+  ): void => {
+    // Metal pedestal base
+    addBox(interiorParts, 0.44, 0.28, width * 0.88, 1.04, 0.53, cz);
+    // Sculpted seat cushion
+    addRoundedBox(seatParts, 0.48, 0.11, width, 0.032, 0.014, 1.06, 0.725, cz);
+    // Side thigh bolsters
+    for (const bs of [-1, 1] as const) {
+      addRoundedBox(seatParts, 0.46, 0.055, 0.085, 0.020, 0.010, 1.06, 0.775, cz + bs * (width * 0.5 - 0.042));
     }
-  }
-  for (let iy = 0; iy < segY; iy++) {
-    for (let is = 0; is < segS; is++) {
-      const a = frontStart + iy * (segS + 1) + is;
-      const b = frontStart + (iy + 1) * (segS + 1) + is;
-      const c = b + 1;
-      const d = a + 1;
-      indices.push(a, b, c, a, c, d);
+    // Reclined backrest + lateral lumbar bolsters
+    addRoundedBox(seatParts, 0.105, 0.62, width * 0.96, 0.034, 0.016, 0.82, 1.08, cz, 0, 0, 0.14);
+    for (const bs of [-1, 1] as const) {
+      addRoundedBox(
+        seatParts,
+        0.12,
+        0.54,
+        0.082,
+        0.024,
+        0.012,
+        0.845,
+        1.07,
+        cz + bs * (width * 0.48 - 0.04),
+        0,
+        0,
+        0.14,
+      );
     }
-  }
-
-  // 2. Rear convex opaque dark backing shell (-x normals)
-  const backStart = positions.length / 3;
-  for (let iy = 0; iy <= segY; iy++) {
-    const vy = iy / segY;
-    const y = -halfH + vy * (halfH * 2);
-    for (let is = 0; is <= segS; is++) {
-      const us = is / segS;
-      const s = us * 2 - 1;
-      positions.push(xBack(s), y, s * halfW);
-      uvs.push(0.58 + us * 0.34, vy);
+    // Headrests with twin chrome support posts
+    for (const hz of headrestOffsets) {
+      for (const rz of [-0.048, 0.048]) {
+        addCylinder(chromeParts, 0.0055, 0.0055, 0.12, 8, 0.775, 1.41, cz + hz + rz, 0, 0, 0.12);
+      }
+      addRoundedBox(seatParts, 0.085, 0.185, 0.215, 0.035, 0.018, 0.768, 1.515, cz + hz, 0, 0, 0.08);
     }
-  }
-  for (let iy = 0; iy < segY; iy++) {
-    for (let is = 0; is < segS; is++) {
-      const a = backStart + iy * (segS + 1) + is;
-      const b = backStart + (iy + 1) * (segS + 1) + is;
-      const c = b + 1;
-      const d = a + 1;
-      indices.push(a, c, b, a, d, c);
-    }
-  }
+  };
 
-  // 3. Top (+y) & Bottom (-y) dark rim caps closing the dish-to-back gap
-  const capQuads: Quad[] = [];
-  for (let is = 0; is < segS; is++) {
-    const s0 = (is / segS) * 2 - 1;
-    const s1 = ((is + 1) / segS) * 2 - 1;
-    const z0 = s0 * halfW;
-    const z1 = s1 * halfW;
-    // Top cap (+y normal)
-    capQuads.push([
-      [xBack(s0), halfH, z0],
-      [xFront(s0), halfH, z0],
-      [xFront(s1), halfH, z1],
-      [xBack(s1), halfH, z1],
-    ]);
-    // Bottom cap (-y normal)
-    capQuads.push([
-      [xBack(s0), -halfH, z0],
-      [xBack(s1), -halfH, z1],
-      [xFront(s1), -halfH, z1],
-      [xFront(s0), -halfH, z0],
-    ]);
-  }
-  const capGeo = buildQuadStrip(capQuads);
-  const capUv = capGeo.getAttribute("uv");
-  for (let i = 0; i < capUv.count; i++) {
-    capUv.setXY(i, 0.75, 0.5);
+  // Driver seat (-Z) with inboard folding armrest
+  addContouredSeat(-0.44, 0.50, [0]);
+  addRoundedBox(seatParts, 0.30, 0.055, 0.062, 0.018, 0.008, 0.98, 0.99, -0.17);
+  // Dual front passenger bench (+Z)
+  addContouredSeat(0.30, 0.88, [-0.20, 0.22]);
+
+  // Interior door cards with armrests
+  for (const s of [-1, 1] as const) {
+    addBox(interiorParts, 1.06, 0.66, 0.045, 1.24, 0.82, s * 0.88);
+    addRoundedBox(trimParts, 0.46, 0.055, 0.068, 0.014, 0.006, 1.18, 0.95, s * 0.84);
   }
 
-  const dishGeo = new THREE.BufferGeometry();
-  dishGeo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  dishGeo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  dishGeo.setIndex(indices);
-  dishGeo.computeVertexNormals();
-
-  // 4. Luminous focal emitter core sitting in front of dish (+x side)
-  const coreGeo = new THREE.CylinderGeometry(0.0085, 0.0085, 0.036, 12);
-  coreGeo.translate(0.009, 0, 0);
-  const coreUv = coreGeo.getAttribute("uv");
-  for (let i = 0; i < coreUv.count; i++) {
-    coreUv.setXY(i, 0.25, 0.5);
+  // Interior rear-view mirror & folded sun visors
+  addRoundedBox(trimParts, 0.024, 0.058, 0.205, 0.012, 0.004, 1.49, 1.72, 0);
+  addCylinder(trimParts, 0.007, 0.007, 0.10, 8, 1.465, 1.78, 0, 0, 0, 0.36);
+  for (const vz of [-0.42, 0.42]) {
+    addRoundedBox(interiorParts, 0.018, 0.13, 0.38, 0.014, 0.005, 1.38, 1.81, vz, 0, 0, 0.72);
   }
-
-  // 5. Dark vertical spindle stem along local Y axis
-  const spindleGeo = new THREE.CylinderGeometry(0.006, 0.008, 0.064, 10);
-  spindleGeo.translate(-0.006, -0.006, 0);
-  const spindleUv = spindleGeo.getAttribute("uv");
-  for (let i = 0; i < spindleUv.count; i++) {
-    spindleUv.setXY(i, 0.78, 0.5);
-  }
-
-  return mergeList([dishGeo, capGeo, coreGeo, spindleGeo]);
-}
-
-function createRotorTextures(): {
-  albedo: THREE.CanvasTexture;
-  emissive: THREE.CanvasTexture;
-} {
-  const albedoCanvas = document.createElement("canvas");
-  albedoCanvas.width = 64;
-  albedoCanvas.height = 32;
-  const aCtx = albedoCanvas.getContext("2d");
-  if (aCtx) {
-    aCtx.fillStyle = "#eef5ff";
-    aCtx.fillRect(0, 0, 32, 32);
-    aCtx.fillStyle = "#11151d";
-    aCtx.fillRect(32, 0, 32, 32);
-  }
-  const albedo = new THREE.CanvasTexture(albedoCanvas);
-  albedo.colorSpace = THREE.SRGBColorSpace;
-  albedo.minFilter = THREE.NearestFilter;
-  albedo.magFilter = THREE.NearestFilter;
-  albedo.needsUpdate = true;
-
-  const emCanvas = document.createElement("canvas");
-  emCanvas.width = 64;
-  emCanvas.height = 32;
-  const eCtx = emCanvas.getContext("2d");
-  if (eCtx) {
-    eCtx.fillStyle = "#ffffff";
-    eCtx.fillRect(0, 0, 32, 32);
-    eCtx.fillStyle = "#000000";
-    eCtx.fillRect(32, 0, 32, 32);
-  }
-  const emissive = new THREE.CanvasTexture(emCanvas);
-  emissive.minFilter = THREE.NearestFilter;
-  emissive.magFilter = THREE.NearestFilter;
-  emissive.needsUpdate = true;
-
-  return { albedo, emissive };
-}
-
-function createStrobeOpticTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 64;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    ctx.fillStyle = "#1d2738";
-    ctx.fillRect(0, 0, 256, 64);
-
-    // 6 crisp TIR police LED cells
-    const count = 6;
-    const padX = 10;
-    const gap = 8;
-    const cellW = (256 - padX * 2 - gap * (count - 1)) / count;
-    for (let i = 0; i < count; i++) {
-      const cx = padX + i * (cellW + gap) + cellW * 0.5;
-      const cy = 32;
-      const grad = ctx.createRadialGradient(cx, cy, 3, cx, cy, cellW * 0.58);
-      grad.addColorStop(0, "#ffffff");
-      grad.addColorStop(0.55, "#d8e9ff");
-      grad.addColorStop(1, "#384b6b");
-      ctx.fillStyle = grad;
-      ctx.fillRect(padX + i * (cellW + gap), 10, cellW, 44);
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
 }
 
 function createPlateTexture(): THREE.CanvasTexture {
@@ -972,56 +1435,71 @@ function createPlateTexture(): THREE.CanvasTexture {
 
   if (ctx) {
     const grad = ctx.createLinearGradient(0, 0, 0, 128);
-    grad.addColorStop(0, "#dce0e5");
-    grad.addColorStop(0.5, "#ebedf0");
-    grad.addColorStop(1, "#c1c7ce");
+    grad.addColorStop(0, "#e4e8ec");
+    grad.addColorStop(0.48, "#f3f5f8");
+    grad.addColorStop(1, "#c8cfd6");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 128);
 
-    // Outer thin black border
-    ctx.strokeStyle = "#181b20";
+    // Subtle dark outer frame
+    ctx.strokeStyle = "#16191e";
     ctx.lineWidth = 6;
     ctx.strokeRect(3, 3, 506, 122);
 
     // Left EU blue band
-    ctx.fillStyle = "#0e358c";
+    ctx.fillStyle = "#003399";
     ctx.fillRect(6, 6, 58, 116);
 
-    // 12 yellow EU stars
-    ctx.fillStyle = "#edc938";
+    // 12 yellow EU stars in a circle
+    ctx.fillStyle = "#ffcc00";
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
       ctx.beginPath();
-      ctx.arc(35 + Math.cos(a) * 14, 42 + Math.sin(a) * 14, 2.3, 0, Math.PI * 2);
+      ctx.arc(35 + Math.cos(a) * 14.5, 40 + Math.sin(a) * 14.5, 2.3, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    ctx.fillStyle = "#f2f5f9";
-    ctx.font = "bold 36px sans-serif";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 36px Arial, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("F", 35, 96);
+    ctx.fillText("F", 35, 95);
 
-    // Right French department blue band
-    ctx.fillStyle = "#0e358c";
+    // Right French department blue band (75 - Paris / Île-de-France)
+    ctx.fillStyle = "#003399";
     ctx.fillRect(448, 6, 58, 116);
-    ctx.fillStyle = "#f2f5f9";
-    ctx.font = "bold 30px sans-serif";
+    // Stylized regional logo box
+    ctx.fillStyle = "#f2f5fa";
+    ctx.fillRect(458, 18, 38, 34);
+    ctx.fillStyle = "#c8102e";
+    ctx.beginPath();
+    ctx.arc(477, 35, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#003399";
+    ctx.fillRect(462, 33, 30, 4);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 31px Arial, sans-serif";
     ctx.fillText("75", 477, 92);
-    ctx.fillStyle = "#2d60bf";
-    ctx.fillRect(459, 22, 36, 34);
 
-    // Generic French SIV registration
-    ctx.fillStyle = "#101318";
-    ctx.font = "bold 70px monospace";
-    ctx.fillText("EV-418-NP", 256, 70);
+    // French SIV registration number: GK-582-ZR
+    ctx.fillStyle = "#0d1014";
+    ctx.font = "bold 68px Arial, Helvetica, sans-serif";
+    ctx.fillText("GK-582-ZR", 256, 68);
 
-    // Rain & road spray grime along bottom edge
-    const grime = ctx.createLinearGradient(0, 76, 0, 128);
-    grime.addColorStop(0, "rgba(16, 20, 26, 0)");
-    grime.addColorStop(1, "rgba(16, 20, 26, 0.30)");
+    // Subtle mounting rivets
+    ctx.fillStyle = "#7a828c";
+    ctx.beginPath();
+    ctx.arc(92, 64, 3.5, 0, Math.PI * 2);
+    ctx.arc(420, 64, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle damp road grime gradient along lower edge
+    const grime = ctx.createLinearGradient(0, 74, 0, 128);
+    grime.addColorStop(0, "rgba(18, 22, 28, 0)");
+    grime.addColorStop(1, "rgba(18, 22, 28, 0.24)");
     ctx.fillStyle = grime;
-    ctx.fillRect(0, 76, 512, 52);
+    ctx.fillRect(0, 74, 512, 54);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -1038,32 +1516,33 @@ function createWetRoughnessTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
-    ctx.fillStyle = "#c0c0c0";
+    // Base slightly damp paint roughness modulator (~0.82 so base roughness 0.35 modulates around ~0.29..0.38)
+    ctx.fillStyle = "#d2d2d2";
     ctx.fillRect(0, 0, 256, 256);
 
-    let seed = 7331;
+    let seed = 9187;
     const rand = (): number => {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
 
-    // Vertical wet rain streaks (darker = glossier wet clearcoat film)
-    for (let i = 0; i < 110; i++) {
+    // Subtle damp water-run streaks (darker = glossier wet film)
+    for (let i = 0; i < 120; i++) {
       const x = rand() * 256;
       const y = rand() * 256;
-      const h = 20 + rand() * 76;
-      const w = 1 + rand() * 2.4;
-      const v = Math.floor(138 + rand() * 52);
+      const h = 18 + rand() * 84;
+      const w = 1 + rand() * 2.5;
+      const v = Math.floor(156 + rand() * 54);
       ctx.fillStyle = `rgb(${v},${v},${v})`;
       ctx.fillRect(x, y, w, h);
     }
 
-    // Fine raindrop beads
-    for (let i = 0; i < 300; i++) {
+    // Fine wet raindrop beads
+    for (let i = 0; i < 360; i++) {
       const x = rand() * 256;
       const y = rand() * 256;
-      const r = 0.7 + rand() * 2.3;
-      const v = Math.floor(160 + rand() * 78);
+      const r = 0.7 + rand() * 2.2;
+      const v = Math.floor(132 + rand() * 98);
       ctx.fillStyle = `rgb(${v},${v},${v})`;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -1082,68 +1561,121 @@ function createWetRoughnessTexture(): THREE.CanvasTexture {
 function createTyreTextures(): {
   albedo: THREE.CanvasTexture;
   roughness: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
 } {
-  // LatheGeometry UV: u wraps around circumference, v runs across profile
-  // (v ~ 0..0.32 & 0.68..1.0 = sidewalls; v ~ 0.32..0.68 = tread)
+  // LatheGeometry UVs: u = circumference (0..1), v = profile across sidewall -> tread -> sidewall
+  const size = 512;
   const aCanvas = document.createElement("canvas");
-  aCanvas.width = 256;
-  aCanvas.height = 256;
+  aCanvas.width = size;
+  aCanvas.height = size;
   const aCtx = aCanvas.getContext("2d");
 
   const rCanvas = document.createElement("canvas");
-  rCanvas.width = 256;
-  rCanvas.height = 256;
+  rCanvas.width = size;
+  rCanvas.height = size;
   const rCtx = rCanvas.getContext("2d");
 
-  if (aCtx && rCtx) {
-    // Base rubber charcoal
-    aCtx.fillStyle = "#191c20";
-    aCtx.fillRect(0, 0, 256, 256);
-    // Satin sidewall roughness
-    rCtx.fillStyle = "#b8b8b8";
-    rCtx.fillRect(0, 0, 256, 256);
+  const bCanvas = document.createElement("canvas");
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext("2d");
 
-    // Wet tread band (v = 82..174)
-    aCtx.fillStyle = "#131518";
-    aCtx.fillRect(0, 82, 256, 92);
-    rCtx.fillStyle = "#7e7e7e";
-    rCtx.fillRect(0, 82, 256, 92);
+  if (aCtx && rCtx && bCtx) {
+    // Charcoal vulcanized rubber base
+    aCtx.fillStyle = "#1a1d22";
+    aCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = "#bcbcbc";
+    rCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = "#808080";
+    bCtx.fillRect(0, 0, size, size);
 
-    // Circumferential rain drainage channels in tread
-    for (const ty of [100, 120, 136, 156]) {
-      aCtx.fillStyle = "#08090b";
-      aCtx.fillRect(0, ty, 256, 5);
-      rCtx.fillStyle = "#d8d8d8";
-      rCtx.fillRect(0, ty, 256, 5);
+    // Wet tread contact band (v ~ 168..344)
+    aCtx.fillStyle = "#121417";
+    aCtx.fillRect(0, 168, size, 176);
+    rCtx.fillStyle = "#7a7a7a";
+    rCtx.fillRect(0, 168, size, 176);
+    bCtx.fillStyle = "#9e9e9e";
+    bCtx.fillRect(0, 168, size, 176);
+
+    // 4 deep circumferential rain drainage grooves
+    for (const gy of [200, 236, 270, 306]) {
+      aCtx.fillStyle = "#07080a";
+      aCtx.fillRect(0, gy, size, 10);
+      rCtx.fillStyle = "#dedede";
+      rCtx.fillRect(0, gy, size, 10);
+      bCtx.fillStyle = "#202020";
+      bCtx.fillRect(0, gy, size, 10);
     }
 
-    // Tread shoulder sipes & blocks
-    aCtx.fillStyle = "#0d0f12";
-    for (let x = 0; x < 256; x += 12) {
-      aCtx.fillRect(x, 82, 3, 18);
-      aCtx.fillRect(x + 5, 156, 3, 18);
-      aCtx.fillRect(x + 2, 106, 2, 12);
-      aCtx.fillRect(x + 7, 138, 2, 12);
+    // Angled shoulder blocks & interlocking center tread sipes
+    for (let x = 0; x < size; x += 20) {
+      aCtx.fillStyle = "#0a0c0e";
+      bCtx.fillStyle = "#343434";
+      // Shoulder sipes
+      aCtx.fillRect(x, 168, 5, 34);
+      bCtx.fillRect(x, 168, 5, 34);
+      aCtx.fillRect(x + 9, 314, 5, 34);
+      bCtx.fillRect(x + 9, 314, 5, 34);
+      // Center rib notches
+      aCtx.fillRect(x + 4, 212, 4, 22);
+      bCtx.fillRect(x + 4, 212, 4, 22);
+      aCtx.fillRect(x + 12, 248, 4, 20);
+      bCtx.fillRect(x + 12, 248, 4, 20);
+      aCtx.fillRect(x + 6, 282, 4, 22);
+      bCtx.fillRect(x + 6, 282, 4, 22);
     }
 
-    // Moulded concentric sidewall ribs & commercial sidewall block ribs
-    for (const sy of [26, 42, 66, 190, 214, 230]) {
-      aCtx.fillStyle = "#24282e";
-      aCtx.fillRect(0, sy, 256, 3);
+    // Sidewall concentric moulding rings & rim-protector rib
+    for (const sy of [34, 62, 128, 152, 360, 384, 450, 478]) {
+      aCtx.fillStyle = "#262b32";
+      aCtx.fillRect(0, sy, size, 4);
       rCtx.fillStyle = "#969696";
-      rCtx.fillRect(0, sy, 256, 3);
+      rCtx.fillRect(0, sy, size, 4);
+      bCtx.fillStyle = "#b8b8b8";
+      bCtx.fillRect(0, sy, size, 4);
     }
-    aCtx.fillStyle = "#22262c";
-    for (let x = 0; x < 256; x += 16) {
-      aCtx.fillRect(x, 48, 8, 12);
-      aCtx.fillRect(x, 196, 8, 12);
+
+    // Commercial tyre shoulder buttress lugs on both sidewalls
+    for (let x = 0; x < size; x += 24) {
+      aCtx.fillStyle = "#22262d";
+      aCtx.fillRect(x, 134, 12, 16);
+      aCtx.fillRect(x, 362, 12, 16);
+      bCtx.fillStyle = "#b6b6b6";
+      bCtx.fillRect(x, 134, 12, 16);
+      bCtx.fillRect(x, 362, 12, 16);
     }
+
+    // Moulded sidewall markings & sizing text (visible in close-up)
+    const drawSidewallText = (yPos: number, flip: boolean): void => {
+      aCtx.save();
+      bCtx.save();
+      aCtx.translate(0, yPos);
+      bCtx.translate(0, yPos);
+      if (flip) {
+        aCtx.scale(1, -1);
+        bCtx.scale(1, -1);
+      }
+      const label = "CARGO PRO   215/65 R16C 109/107T   RADIAL TUBELESS";
+      aCtx.font = "bold 17px Arial, sans-serif";
+      bCtx.font = "bold 17px Arial, sans-serif";
+      aCtx.fillStyle = "#313740";
+      bCtx.fillStyle = "#d0d0d0";
+      aCtx.textBaseline = "middle";
+      bCtx.textBaseline = "middle";
+      aCtx.fillText(label, 18, 0);
+      bCtx.fillText(label, 18, 0);
+      aCtx.restore();
+      bCtx.restore();
+    };
+    drawSidewallText(95, false);
+    drawSidewallText(417, true);
   }
 
   const albedo = new THREE.CanvasTexture(aCanvas);
   albedo.colorSpace = THREE.SRGBColorSpace;
   albedo.wrapS = THREE.RepeatWrapping;
   albedo.wrapT = THREE.ClampToEdgeWrapping;
+  albedo.anisotropy = 4;
   albedo.needsUpdate = true;
 
   const roughness = new THREE.CanvasTexture(rCanvas);
@@ -1151,587 +1683,498 @@ function createTyreTextures(): {
   roughness.wrapT = THREE.ClampToEdgeWrapping;
   roughness.needsUpdate = true;
 
-  return { albedo, roughness };
+  const bump = new THREE.CanvasTexture(bCanvas);
+  bump.wrapS = THREE.RepeatWrapping;
+  bump.wrapT = THREE.ClampToEdgeWrapping;
+  bump.needsUpdate = true;
+
+  return { albedo, roughness, bump };
 }
 
 export function UnmarkedPoliceVan(props: ThreeElements["group"]) {
-  const lugMeshRef = useRef<THREE.InstancedMesh>(null);
-  const rimHoleMeshRef = useRef<THREE.InstancedMesh>(null);
-
   const assets = useMemo(() => {
     const plateTex = createPlateTexture();
     const wetRoughTex = createWetRoughnessTexture();
-    const strobeTex = createStrobeOpticTexture();
-    const rotorTex = createRotorTextures();
     const tyreTex = createTyreTextures();
 
     const bodyPaintParts: THREE.BufferGeometry[] = [];
     const trimParts: THREE.BufferGeometry[] = [];
-    const glassCabParts: THREE.BufferGeometry[] = [];
-    const glassOpaqueParts: THREE.BufferGeometry[] = [];
-    const interiorParts: THREE.BufferGeometry[] = [];
-    const caseAlumParts: THREE.BufferGeometry[] = [];
-    const caseTrimParts: THREE.BufferGeometry[] = [];
+    const roofRailParts: THREE.BufferGeometry[] = [];
+    const panelGapParts: THREE.BufferGeometry[] = [];
+    const chromeParts: THREE.BufferGeometry[] = [];
+    const alloyWheelParts: THREE.BufferGeometry[] = [];
+    const brakeDiscParts: THREE.BufferGeometry[] = [];
     const tyreParts: THREE.BufferGeometry[] = [];
-    const steelRimParts: THREE.BufferGeometry[] = [];
-    const hubcapParts: THREE.BufferGeometry[] = [];
-    const headlightParts: THREE.BufferGeometry[] = [];
-    const taillightParts: THREE.BufferGeometry[] = [];
-    const indicatorParts: THREE.BufferGeometry[] = [];
-    const cargoLampParts: THREE.BufferGeometry[] = [];
+    const interiorParts: THREE.BufferGeometry[] = [];
+    const interiorSeatParts: THREE.BufferGeometry[] = [];
     const plateParts: THREE.BufferGeometry[] = [];
+    const glassPrivacyParts: THREE.BufferGeometry[] = [];
+    const glassCabParts: THREE.BufferGeometry[] = [];
+    const lensClearParts: THREE.BufferGeometry[] = [];
+    const amberParts: THREE.BufferGeometry[] = [];
+    const brakeRedParts: THREE.BufferGeometry[] = [];
+    const plateLampParts: THREE.BufferGeometry[] = [];
+    const headlightLParts: THREE.BufferGeometry[] = [];
+    const headlightRParts: THREE.BufferGeometry[] = [];
+    const taillightLParts: THREE.BufferGeometry[] = [];
+    const taillightRParts: THREE.BufferGeometry[] = [];
 
-    // 1. Lofted body shell, rounded corners, ribbed flanks, windscreen/cab cutouts & open sliding door
-    buildLoftedBody(bodyPaintParts, trimParts, glassCabParts);
+    // 1. Curvilinear lofted body shell, recessed windscreen & side windows
+    buildBodyShell(bodyPaintParts, trimParts, panelGapParts, glassCabParts, glassPrivacyParts);
 
-    // 2. Front & rear black bumpers, stealth grille, rub strips, wheel arch flares & wheel wells
-    // Front black bumper (sculpted central bar + lower chin spoiler + corner wraps)
-    addBox(trimParts, 0.24, 0.30, 1.72, 2.48, 0.41, 0);
-    addBox(trimParts, 0.14, 0.08, 1.56, 2.53, 0.27, 0);
-    addBox(trimParts, 0.05, 0.14, 1.04, 2.58, 0.34, 0); // lower intake
-    for (const gy of [0.31, 0.365]) {
-      addBox(trimParts, 0.03, 0.016, 1.00, 2.595, gy, 0);
-    }
+    // 2. Sculpted front bumper, lower air dam, fog lamps & front radiator grille (centre x=2.57, y=0.795)
+    buildCurvedBumperBar(trimParts, 2.596, 2.41, 0.905, 0.275, 0.615, 0.22, true, 20);
+    // Lower matte chin spoiler lip
+    buildCurvedBumperBar(trimParts, 2.605, 2.45, 0.80, 0.225, 0.285, 0.14, true, 16);
+    // Front bumper side corner extensions back to front wheel arches
     for (const s of [-1, 1] as const) {
-      addBox(trimParts, 0.42, 0.29, 0.15, 2.30, 0.41, s * 0.875, 0, s * -0.20, 0);
-      // Lower bumper fog lamp bezels
-      addCylinder(trimParts, 0.048, 0.054, 0.042, 14, 2.575, 0.39, s * 0.69, 0, 0, Math.PI / 2);
+      addRoundedBox(trimParts, 0.44, 0.31, 0.12, 0.022, 0.010, 2.24, 0.44, s * 0.90, 0, s * -0.17, 0);
+      // Lower bumper sculpted fog-lamp pod + chrome trim ring + clear lens
+      addCylinder(panelGapParts, 0.056, 0.062, 0.045, 16, 2.515, 0.40, s * 0.695, 0, s * -0.22, Math.PI / 2);
+      const fogBezel = new THREE.TorusGeometry(0.050, 0.008, 10, 20);
+      fogBezel.rotateY(Math.PI / 2 + s * -0.22);
+      fogBezel.translate(2.536, 0.40, s * 0.695);
+      chromeParts.push(fogBezel);
+      addCylinder(chromeParts, 0.042, 0.032, 0.018, 16, 2.525, 0.40, s * 0.695, 0, s * -0.22, Math.PI / 2);
+      addCylinder(lensClearParts, 0.045, 0.045, 0.008, 16, 2.538, 0.40, s * 0.695, 0, s * -0.22, Math.PI / 2);
       // Front mudflaps
-      addBox(trimParts, 0.018, 0.16, 0.23, 1.20, 0.22, s * 0.855);
+      addBox(trimParts, 0.018, 0.17, 0.23, 1.19, 0.22, s * 0.855);
     }
 
-    // Front radiator grille (generic modern slatted utility grille, NO logo)
-    addBox(trimParts, 0.06, 0.27, 1.04, 2.515, 0.79, 0); // dark recessed backing
-    addBox(trimParts, 0.04, 0.024, 1.06, 2.55, 0.92, 0); // top bezel
-    addBox(trimParts, 0.04, 0.024, 1.06, 2.55, 0.66, 0); // bottom bezel
-    for (const gy of [0.70, 0.745, 0.845, 0.885]) {
-      addBox(trimParts, 0.028, 0.018, 1.02, 2.56, gy, 0);
+    // Lower bumper intake grille + horizontal slats
+    buildCurvedBumperBar(panelGapParts, 2.592, 2.545, 0.56, 0.295, 0.415, 0.05, true, 12);
+    for (const ly of [0.325, 0.360, 0.392]) {
+      buildCurvedBumperBar(trimParts, 2.602, 2.555, 0.55, ly - 0.007, ly + 0.007, 0.024, true, 12);
     }
-    for (const gz of [-0.46, 0, 0.46]) {
-      addBox(trimParts, 0.028, 0.25, 0.018, 2.558, 0.79, gz);
+
+    // Front parking sensor dots & tow eye cover
+    for (const sz of [-0.62, -0.32, 0.32, 0.62]) {
+      const sx = 2.602 - 0.075 * (sz / 0.85) * (sz / 0.85);
+      addCylinder(panelGapParts, 0.010, 0.010, 0.008, 10, sx, 0.50, sz, 0, 0, Math.PI / 2);
     }
-    // Stealth housings for front grille LED strobe modules (left & right of center)
+    addBox(panelGapParts, 0.008, 0.052, 0.052, 2.578, 0.51, 0.48, 0, -0.18, 0);
+
+    // Front radiator grille (centred right at x=2.57, y=0.795, curved to nose contour, no logo)
+    buildCurvedBumperBar(panelGapParts, 2.542, 2.482, 0.555, 0.670, 0.920, 0.055, true, 14);
+    // Outer upper & lower grille surround bezels
+    buildCurvedBumperBar(trimParts, 2.572, 2.512, 0.57, 0.908, 0.930, 0.036, true, 14);
+    buildCurvedBumperBar(trimParts, 2.572, 2.512, 0.57, 0.660, 0.682, 0.036, true, 14);
+    // Horizontal sculpted slats across grille face
+    for (const gy of [0.712, 0.754, 0.795, 0.838, 0.878]) {
+      buildCurvedBumperBar(trimParts, 2.570, 2.510, 0.545, gy - 0.008, gy + 0.008, 0.026, true, 14);
+    }
+    // Subtle dark-chrome upper grille accent strip bridging the headlights
+    buildCurvedBumperBar(chromeParts, 2.575, 2.515, 0.565, 0.888, 0.904, 0.016, true, 14);
+    // Vertical grille support ribs
+    for (const gz of [-0.46, -0.22, 0, 0.22, 0.46]) {
+      const gx = 2.556 - 0.058 * (gz / 0.56) * (gz / 0.56);
+      addBox(trimParts, 0.026, 0.24, 0.014, gx, 0.795, gz);
+    }
+
+    // 3. Rear sculpted bumper, loading step tread, reflectors, parking sensors & exhaust
+    buildCurvedBumperBar(trimParts, -2.592, -2.50, 0.92, 0.27, 0.525, 0.20, false, 18);
+    // Non-slip textured rear loading step pad
+    addRoundedBox(panelGapParts, 0.11, 0.018, 1.34, 0.012, 0.004, -2.548, 0.530, 0);
     for (const s of [-1, 1] as const) {
-      addBox(trimParts, 0.030, 0.052, 0.175, 2.536, 0.795, s * 0.24);
+      addRoundedBox(trimParts, 0.48, 0.255, 0.115, 0.020, 0.008, -2.26, 0.40, s * 0.915, 0, s * 0.09, 0);
+      // Rear mudflaps
+      addBox(trimParts, 0.018, 0.18, 0.24, -1.99, 0.22, s * 0.855);
+      // Rear bumper recessed red reflectors
+      addRoundedBox(brakeRedParts, 0.018, 0.036, 0.165, 0.008, 0.003, -2.575, 0.405, s * 0.71, 0, s * 0.12, 0);
+    }
+    for (const sz of [-0.58, -0.22, 0.22, 0.58]) {
+      const sx = -2.594 + 0.038 * (sz / 0.85) * (sz / 0.85);
+      addCylinder(panelGapParts, 0.010, 0.010, 0.008, 10, sx, 0.42, sz, 0, 0, Math.PI / 2);
     }
 
-    // Rear black bumper, corner wraps, loading step tread & mudflaps
-    addBox(trimParts, 0.20, 0.27, 1.82, -2.50, 0.38, 0);
-    addBox(trimParts, 0.11, 0.026, 1.32, -2.55, 0.522, 0); // textured rear step
-    for (const s of [-1, 1] as const) {
-      addBox(trimParts, 0.38, 0.26, 0.14, -2.33, 0.38, s * 0.90, 0, s * 0.11, 0);
-      addBox(trimParts, 0.018, 0.18, 0.24, -1.98, 0.22, s * 0.855);
-    }
+    // Underbody chassis pan, rear axle beam & exhaust tailpipe with chrome tip
+    addBox(panelGapParts, 4.54, 0.08, 1.40, -0.02, 0.265, 0);
+    addCylinder(panelGapParts, 0.034, 0.034, 1.56, 10, REAR_AXLE_X, 0.30, 0, Math.PI / 2, 0, 0);
+    addCylinder(trimParts, 0.028, 0.028, 0.42, 12, -2.36, 0.23, -0.62, 0, 0, Math.PI / 2);
+    addCylinder(chromeParts, 0.032, 0.030, 0.10, 14, -2.56, 0.23, -0.62, 0, 0, Math.PI / 2, true);
 
-    // Lower body-side matte black plastic protective rub strips
-    // Left (-z) full cargo + cab
-    addBox(trimParts, 0.54, 0.16, 0.026, -2.23, 0.55, -0.972);
-    addBox(trimParts, 2.34, 0.16, 0.026, 0.03, 0.55, -0.972);
-    // Right (+z) rear quarter & cab (skipping open sliding doorway)
-    addBox(trimParts, 0.54, 0.16, 0.026, -2.23, 0.55, 0.972);
-    addBox(trimParts, 0.67, 0.16, 0.026, -0.81, 0.55, 0.972);
-    addBox(trimParts, 0.54, 0.16, 0.026, 0.93, 0.55, 0.972);
-
-    // Exterior recessed sliding door track rail on +z rear quarter panel
-    addBox(trimParts, 1.76, 0.052, 0.022, -1.36, 0.99, 0.975);
-    addBox(trimParts, 1.74, 0.022, 0.032, -1.36, 0.99, 0.964);
-
-    // Cab door shut-lines, exterior cab door handles, & roof stubby antenna
-    for (const s of [-1, 1] as const) {
-      addBox(trimParts, 0.012, 1.48, 0.014, 0.66, 1.10, s * 0.972);
-      addBox(trimParts, 0.14, 0.054, 0.012, 0.82, 1.03, s * 0.976);
-      addBox(trimParts, 0.11, 0.032, 0.034, 0.82, 1.03, s * 0.990);
-      // Cab quarter-glass vertical divider mullion
-      addBox(trimParts, 0.024, 0.42, 0.020, 1.54, 1.38, s * 0.946, s * -0.14, 0, 0);
-    }
-    // Stubby unmarked roof antenna centered near cab front header
-    addCylinder(trimParts, 0.014, 0.018, 0.018, 10, 1.24, 1.94, 0);
-    addCylinder(trimParts, 0.003, 0.006, 0.24, 8, 1.19, 2.05, 0, 0, 0.42);
-
-    // Wheel arch flares (4 semi-circular molded trims) + deep recessed wheel wells
+    // 4. Wheel arch plastic cladding flares, lower rocker sill cladding & body-side rub strips
     for (const ax of [REAR_AXLE_X, FRONT_AXLE_X]) {
       for (const s of [-1, 1] as const) {
-        const flare = new THREE.TorusGeometry(ARCH_R + 0.008, 0.026, 8, 24, Math.PI);
-        flare.translate(ax, WHEEL_R, s * 0.958);
-        trimParts.push(flare);
-
-        // Recessed dark wheel well tub
-        const tub = new THREE.CylinderGeometry(
-          ARCH_R,
-          ARCH_R,
-          0.32,
-          22,
-          1,
-          true,
-          -Math.PI * 0.5,
-          Math.PI,
-        );
-        tub.rotateX(Math.PI / 2);
-        tub.translate(ax, WHEEL_R, s * 0.80);
-        interiorParts.push(tub);
-
-        const backDisc = new THREE.CircleGeometry(ARCH_R, 20, 0, Math.PI);
-        if (s === -1) {
-          backDisc.rotateY(Math.PI);
-        }
-        backDisc.translate(ax, WHEEL_R, s * 0.64);
-        interiorParts.push(backDisc);
+        buildWheelArchFlare(trimParts, panelGapParts, ax, s);
       }
     }
-
-    // Underbody chassis dark pan & subtle exhaust tailpipe
-    addBox(trimParts, 4.56, 0.08, 1.38, -0.02, 0.27, 0);
-    addCylinder(trimParts, 0.028, 0.028, 0.34, 10, -2.44, 0.24, -0.60, 0, 0, Math.PI / 2);
-
-    // 3. Wipers & wing mirrors on stalks
-    for (const wz of [-0.38, 0.16]) {
-      addBox(trimParts, 0.020, 0.018, 0.54, 1.985, 1.245, wz, 0.06, -0.16, 0.74);
-      addBox(trimParts, 0.014, 0.014, 0.50, 1.955, 1.270, wz + 0.17, 0.05, -0.10, 0.76);
+    for (const s of [-1, 1] as const) {
+      // Lower rocker sill plastic cladding connecting front & rear arches
+      addRoundedBox(trimParts, 2.38, 0.115, 0.052, 0.016, 0.008, 0.03, 0.325, s * 0.958);
+      // Segmented mid-lower protective side rub moldings
+      addRoundedBox(trimParts, 0.52, 0.145, 0.026, 0.014, 0.006, -2.23, 0.535, s * 0.974);
+      addRoundedBox(trimParts, 0.66, 0.145, 0.026, 0.014, 0.006, -0.82, 0.535, s * 0.974);
+      addRoundedBox(trimParts, 1.07, 0.145, 0.026, 0.014, 0.006, 0.09, 0.535, s * 0.974);
+      addRoundedBox(trimParts, 0.52, 0.145, 0.026, 0.014, 0.006, 0.94, 0.535, s * 0.974);
     }
 
-    // Wing mirrors on twin stalks (door sail mount + upper/lower stalks + sculpted dual mirror housing)
+    // 5. Crisp panel gaps (shut-lines), sliding side door with rail (+Z), door handles & fuel flap (-Z)
+    // Sliding side door (+Z) full perimeter shut-line gap
+    addBox(panelGapParts, 0.010, 1.46, 0.012, DOOR_X_MIN, 1.09, 0.968);
+    addBox(panelGapParts, 0.010, 1.46, 0.012, DOOR_X_MAX, 1.09, 0.968);
+    addBox(panelGapParts, 1.10, 0.010, 0.012, 0.09, 1.825, 0.896);
+    addBox(panelGapParts, 1.10, 0.010, 0.012, 0.09, 0.365, 0.962);
+
+    // Recessed horizontal sliding door rail on +Z rear quarter panel (y = 1.07, below rear window)
+    addBox(panelGapParts, 1.84, 0.044, 0.024, -1.39, 1.072, 0.968);
+    addBox(trimParts, 1.86, 0.014, 0.024, -1.39, 1.098, 0.973); // upper rail lip
+    addBox(trimParts, 1.86, 0.014, 0.024, -1.39, 1.046, 0.973); // lower rail lip
+    addBox(roofRailParts, 1.80, 0.016, 0.016, -1.39, 1.072, 0.974); // metallic track bar
+    addRoundedBox(trimParts, 0.045, 0.042, 0.028, 0.008, 0.004, -2.31, 1.072, 0.974); // rear rubber end stop
+    addRoundedBox(trimParts, 0.068, 0.040, 0.030, 0.008, 0.004, -0.49, 1.072, 0.978); // sliding door roller hinge carriage
+
+    // Sliding door exterior flush pull handle & finger bowl (+Z)
+    addRoundedBox(panelGapParts, 0.145, 0.068, 0.016, 0.016, 0.004, 0.49, 1.035, 0.975);
+    addRoundedBox(trimParts, 0.125, 0.032, 0.036, 0.010, 0.006, 0.49, 1.035, 0.990);
+
+    // Left (-Z) C-pillar vertical panel seam + fuel filler flap door behind B-pillar
+    addBox(panelGapParts, 0.010, 1.46, 0.012, DOOR_X_MIN, 1.09, -0.968);
+    addBox(panelGapParts, 0.165, 0.185, 0.008, 0.48, 0.87, -0.974);
+    addRoundedBox(bodyPaintParts, 0.152, 0.172, 0.010, 0.018, 0.003, 0.48, 0.87, -0.976);
+
+    // Front cab door shut-lines & ergonomic pull handles on both sides
     for (const s of [-1, 1] as const) {
-      // Triangular door-corner mounting sail
-      addBox(trimParts, 0.12, 0.16, 0.032, 1.66, 1.24, s * 0.955, s * -0.14, s * -0.08, 0);
-      // Twin cylindrical stalks extending outward
-      addCylinder(trimParts, 0.013, 0.015, 0.18, 10, 1.64, 1.31, s * 1.03, Math.PI / 2, 0, s * -0.08);
-      addCylinder(trimParts, 0.013, 0.015, 0.18, 10, 1.64, 1.19, s * 1.03, Math.PI / 2, 0, s * 0.06);
-      // Sculpted commercial vertical mirror head + lower convex mirror divider
-      addBox(trimParts, 0.095, 0.25, 0.145, 1.61, 1.27, s * 1.125, 0, s * -0.14, 0);
-      addBox(trimParts, 0.018, 0.012, 0.13, 1.56, 1.21, s * 1.126, 0, s * -0.14, 0);
-      // Reflective mirror glass facing rear (-x)
-      addBox(glassOpaqueParts, 0.008, 0.22, 0.122, 1.560, 1.27, s * 1.128, 0, s * -0.14, 0);
-      // Subtle mirror side-repeater indicator strip
-      addBox(indicatorParts, 0.014, 0.018, 0.075, 1.658, 1.27, s * 1.135, 0, s * -0.14, 0);
+      addBox(panelGapParts, 0.010, 1.46, 0.012, 0.66, 1.09, s * 0.968); // B-pillar vertical gap
+      addBox(panelGapParts, 0.010, 0.56, 0.012, 1.78, 1.02, s * 0.955); // front fender door seam
+      addBox(panelGapParts, 0.010, 0.40, 0.012, 1.22, 0.56, s * 0.962); // lower front fender seam
+      // Door pull handle with recessed bowl & key cylinder
+      addRoundedBox(panelGapParts, 0.15, 0.068, 0.016, 0.016, 0.004, 0.83, 1.035, s * 0.975);
+      addRoundedBox(trimParts, 0.128, 0.032, 0.036, 0.010, 0.006, 0.83, 1.035, s * 0.990);
+      addCylinder(chromeParts, 0.008, 0.008, 0.010, 10, 0.768, 1.035, s * 0.985, Math.PI / 2, 0, 0);
     }
 
-    // 4. Rear twin doors with heavy-duty hinges, privacy windows, handle & plate lamp brow
-    addBox(trimParts, 0.016, 1.38, 0.016, -2.562, 1.21, 0); // center split seam
-    addBox(trimParts, 0.016, 0.016, 1.58, -2.560, 1.88, 0); // top shut-line
+    // Bonnet perimeter shut-line seams
     for (const s of [-1, 1] as const) {
-      addBox(trimParts, 0.016, 1.35, 0.016, -2.560, 1.20, s * 0.79); // outer door seam
-      // Heavy-duty 2-piece external barn-door hinges (2 per door)
+      addTube(
+        panelGapParts,
+        [
+          [1.98, 1.235, s * 0.80],
+          [2.18, 1.168, s * 0.77],
+          [2.38, 1.062, s * 0.72],
+          [2.51, 0.962, s * 0.62],
+        ],
+        0.0045,
+        12,
+        5,
+      );
+    }
+    addTube(
+      panelGapParts,
+      [
+        [2.51, 0.960, -0.62],
+        [2.548, 0.952, -0.30],
+        [2.562, 0.948, 0],
+        [2.548, 0.952, 0.30],
+        [2.51, 0.960, 0.62],
+      ],
+      0.005,
+      14,
+      5,
+    );
+
+    // 6. Rear twin barn doors: seams, 4 heavy-duty external hinges, tinted windows, handle, plate brow, wiper, 3rd brake light
+    addBox(panelGapParts, 0.014, 1.34, 0.012, -2.570, 1.20, 0); // center 50/50 split seam
+    addBox(panelGapParts, 0.014, 0.012, 1.56, -2.558, 1.855, 0); // top header seam
+    addBox(panelGapParts, 0.014, 0.012, 1.56, -2.568, 0.545, 0); // lower door seam
+    for (const s of [-1, 1] as const) {
+      addBox(panelGapParts, 0.014, 1.32, 0.012, -2.546, 1.20, s * 0.785); // outer door seam
+
+      // Heavy-duty 270-degree articulated external barn-door hinges (upper & lower per door)
       for (const hy of [0.76, 1.62]) {
-        addBox(trimParts, 0.042, 0.066, 0.064, -2.558, hy, s * 0.805);
-        addCylinder(trimParts, 0.016, 0.016, 0.082, 10, -2.578, hy, s * 0.822);
+        addRoundedBox(trimParts, 0.044, 0.068, 0.072, 0.010, 0.004, -2.538, hy, s * 0.805);
+        addRoundedBox(trimParts, 0.022, 0.056, 0.052, 0.008, 0.003, -2.558, hy, s * 0.768);
+        addCylinder(trimParts, 0.016, 0.016, 0.088, 12, -2.565, hy, s * 0.822);
+        addCylinder(chromeParts, 0.009, 0.009, 0.094, 10, -2.565, hy, s * 0.822);
       }
-      // Dark tinted rear door upper windows + rubber gaskets
-      addBox(trimParts, 0.018, 0.56, 0.62, -2.556, 1.49, s * 0.39, 0, 0, -0.02);
-      addBox(glassOpaqueParts, 0.018, 0.50, 0.56, -2.562, 1.49, s * 0.39, 0, 0, -0.02);
-    }
-    // Vertical black grab handle on right rear door
-    addBox(trimParts, 0.038, 0.15, 0.038, -2.575, 1.04, 0.11);
-    // Rear number plate lamp brow on left rear door + dim plate lamp strip
-    addBox(trimParts, 0.042, 0.024, 0.28, -2.572, 0.78, -0.36);
-    addBox(cargoLampParts, 0.018, 0.010, 0.16, -2.574, 0.765, -0.36);
 
-    // 5. Slim dim emissive headlights & vertical dim red tail lights
+      // Rounded-corner tinted rear barn-door windows + rubber surround gaskets
+      addRoundedBox(trimParts, 0.020, 0.58, 0.63, 0.048, 0.006, -2.558, 1.50, s * 0.39, 0, s * 0.04, 0);
+      addRoundedBox(glassPrivacyParts, 0.018, 0.515, 0.565, 0.038, 0.004, -2.564, 1.50, s * 0.39, 0, s * 0.04, 0);
+    }
+
+    // Vertical ergonomic grab handle & keyhole on right rear door (+Z)
+    addRoundedBox(panelGapParts, 0.016, 0.18, 0.054, 0.012, 0.004, -2.570, 1.03, 0.11);
+    addRoundedBox(trimParts, 0.036, 0.145, 0.034, 0.010, 0.006, -2.586, 1.03, 0.11);
+    addCylinder(chromeParts, 0.009, 0.009, 0.010, 10, -2.575, 0.92, 0.11, 0, 0, Math.PI / 2);
+
+    // Rear license plate plinth, overhanging lamp brow & plate lamp emitter on left rear door (-Z)
+    addRoundedBox(trimParts, 0.044, 0.028, 0.34, 0.008, 0.004, -2.576, 0.775, -0.37);
+    addBox(plateLampParts, 0.016, 0.010, 0.18, -2.578, 0.760, -0.37);
+
+    // Rear wiper on left barn door
+    addCylinder(trimParts, 0.014, 0.016, 0.024, 10, -2.574, 1.185, -0.36, 0, 0, Math.PI / 2);
+    addBox(trimParts, 0.014, 0.016, 0.32, -2.582, 1.245, -0.22, -0.34, 0, 0);
+
+    // High-mount 3rd LED brake light above rear barn doors
+    addRoundedBox(trimParts, 0.036, 0.044, 0.32, 0.010, 0.004, -2.525, 1.908, 0);
+    addRoundedBox(brakeRedParts, 0.022, 0.024, 0.27, 0.006, 0.002, -2.542, 1.908, 0);
+
+    // 7. Detailed headlights (projector + chrome reflector + DRL) & vertical LED tail lights
+    // Required named meshes: headlight-L (-Z), headlight-R (+Z), taillight-L (-Z), taillight-R (+Z)
+    buildHeadlightAssembly(-1, trimParts, chromeParts, headlightLParts, amberParts, lensClearParts);
+    buildHeadlightAssembly(1, trimParts, chromeParts, headlightRParts, amberParts, lensClearParts);
+    buildTaillightAssembly(-1, trimParts, chromeParts, taillightLParts, amberParts, lensClearParts);
+    buildTaillightAssembly(1, trimParts, chromeParts, taillightRParts, amberParts, lensClearParts);
+
+    // 8. Sculpted door mirrors on twin stalks (left & right)
+    buildDoorMirror(-1, trimParts, chromeParts, amberParts);
+    buildDoorMirror(1, trimParts, chromeParts, amberParts);
+
+    // 9. Windscreen slatted cowl vent panel & twin curved aero wipers
+    addRoundedBox(trimParts, 0.095, 0.028, 1.66, 0.014, 0.006, 2.005, 1.236, 0, 0, 0, -0.18);
+    for (const wz of [-0.42, 0.16]) {
+      // Washer nozzle
+      addBox(trimParts, 0.024, 0.012, 0.018, 2.03, 1.244, wz + 0.04);
+      // Wiper pivot cap
+      addCylinder(trimParts, 0.014, 0.016, 0.020, 10, 1.995, 1.250, wz, 0, 0, -0.45);
+      // Articulated wiper arm
+      addTube(
+        trimParts,
+        [
+          [1.992, 1.255, wz],
+          [1.962, 1.288, wz + 0.18],
+          [1.944, 1.306, wz + 0.34],
+        ],
+        0.0075,
+        8,
+        6,
+      );
+      // Aero-blade rubber strip hugging windscreen lower arc
+      addTube(
+        trimParts,
+        [
+          [1.964, 1.278, wz + 0.08],
+          [1.946, 1.300, wz + 0.32],
+          [1.930, 1.316, wz + 0.56],
+        ],
+        0.007,
+        10,
+        6,
+      );
+    }
+
+    // 10. Low-profile longitudinal roof rails (z = ±0.74, keeping cab roof center near x=1.04 clear for beacon!)
     for (const s of [-1, 1] as const) {
-      // Slim modern swept-back headlight housing + dim low-beam lens + upper DRL brow
-      addBox(trimParts, 0.16, 0.125, 0.38, 2.455, 0.90, s * 0.68, 0, s * -0.28, 0.13);
-      addBox(headlightParts, 0.085, 0.072, 0.27, 2.495, 0.895, s * 0.655, 0, s * -0.28, 0.13);
-      addBox(headlightParts, 0.075, 0.018, 0.31, 2.492, 0.942, s * 0.670, 0, s * -0.28, 0.13);
-      addBox(indicatorParts, 0.075, 0.058, 0.075, 2.462, 0.895, s * 0.825, 0, s * -0.38, 0.13);
-
-      // Vertical van tail lights hugging rear D-pillars (dim red + subtle amber lower section)
-      addBox(trimParts, 0.11, 0.68, 0.145, -2.505, 1.14, s * 0.865);
-      addBox(taillightParts, 0.052, 0.48, 0.116, -2.542, 1.20, s * 0.865);
-      addBox(indicatorParts, 0.052, 0.13, 0.116, -2.542, 0.88, s * 0.865);
-      // Rear bumper red reflectors
-      addBox(taillightParts, 0.018, 0.036, 0.17, -2.602, 0.42, s * 0.73);
+      const rz = s * 0.745;
+      // Aerodynamic longitudinal rail bar
+      addTube(
+        roofRailParts,
+        [
+          [-2.24, 1.958, rz],
+          [-2.14, 2.012, rz],
+          [-0.66, 2.015, rz],
+          [0.84, 2.006, rz],
+          [0.95, 1.952, rz],
+        ],
+        0.016,
+        24,
+        10,
+      );
+      // Sculpted stanchion mounting feet sitting in roof ditch
+      for (const [fx, fy] of [
+        [-2.22, 1.965],
+        [-0.66, 1.978],
+        [0.92, 1.960],
+      ] as Array<[number, number]>) {
+        addRoundedBox(trimParts, 0.115, 0.052, 0.044, 0.014, 0.006, fx, fy, rz);
+      }
     }
-    // High-mount 3rd brake light
-    addBox(trimParts, 0.032, 0.042, 0.30, -2.536, 1.90, 0);
-    addBox(taillightParts, 0.022, 0.024, 0.25, -2.550, 1.90, 0);
+    // Subtle rear roof unmarked radio antenna (well aft of cab beacon zone)
+    addCylinder(trimParts, 0.014, 0.020, 0.018, 12, -2.18, 1.970, 0);
+    addCylinder(trimParts, 0.003, 0.006, 0.22, 8, -2.23, 2.065, 0, 0, 0, 0.44);
 
-    // 6. Number plates (white with blue EU band)
+    // 11. French SIV license plates 'GK-582-ZR' (front bumper & rear left barn door)
     const frontPlate = new THREE.PlaneGeometry(0.52, 0.11);
     frontPlate.rotateY(Math.PI / 2);
-    frontPlate.translate(2.604, 0.47, 0);
+    frontPlate.translate(2.612, 0.47, 0);
     plateParts.push(frontPlate);
-    addBox(trimParts, 0.012, 0.125, 0.54, 2.596, 0.47, 0);
+    addRoundedBox(trimParts, 0.014, 0.126, 0.542, 0.008, 0.003, 2.602, 0.47, 0);
 
     const rearPlate = new THREE.PlaneGeometry(0.52, 0.11);
     rearPlate.rotateY(-Math.PI / 2);
-    rearPlate.translate(-2.572, 0.70, -0.36);
+    rearPlate.translate(-2.578, 0.69, -0.37);
     plateParts.push(rearPlate);
-    addBox(trimParts, 0.010, 0.124, 0.54, -2.565, 0.70, -0.36);
+    addRoundedBox(trimParts, 0.012, 0.124, 0.540, 0.008, 0.003, -2.569, 0.69, -0.37);
 
-    // 7. Magnetic roof beacon base & power cable (dome & rotor are separate named meshes)
-    addCylinder(trimParts, 0.078, 0.088, 0.028, 22, BEACON_X, BEACON_BASE_Y + 0.014, BEACON_Z);
-    const cableCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(BEACON_X, BEACON_BASE_Y + 0.018, BEACON_Z - 0.08),
-      new THREE.Vector3(BEACON_X + 0.04, BEACON_BASE_Y + 0.014, BEACON_Z - 0.30),
-      new THREE.Vector3(BEACON_X + 0.01, BEACON_BASE_Y - 0.004, -0.76),
-      new THREE.Vector3(BEACON_X - 0.02, BEACON_BASE_Y - 0.038, -0.88),
-      new THREE.Vector3(BEACON_X - 0.03, BEACON_BASE_Y - 0.15, -0.90),
-    ]);
-    trimParts.push(new THREE.TubeGeometry(cableCurve, 18, 0.0045, 6, false));
+    // 12. Four realistic 16-inch alloy wheels, brake discs & detailed sidewall tyres
+    buildWheels(tyreParts, alloyWheelParts, chromeParts, brakeDiscParts, trimParts);
 
-    // 8. Dark cab interior (visible behind tinted windscreen & cab windows) + visor strobe shrouds
-    addBox(interiorParts, 1.38, 0.04, 1.72, 1.34, 0.37, 0); // cab floor
-    addBox(interiorParts, 0.74, 0.035, 1.66, 1.00, 1.86, 0); // cab headliner
-    // Dashboard & instrument binnacle
-    addBox(interiorParts, 0.44, 0.30, 1.74, 1.78, 1.01, 0);
-    addBox(interiorParts, 0.24, 0.12, 0.42, 1.70, 1.18, -0.42);
-    // Steering column & steering wheel on left (-z) French driver side
-    addCylinder(interiorParts, 0.028, 0.032, 0.32, 10, 1.56, 1.08, -0.42, 0, 0, -1.18);
-    const wheelRing = new THREE.TorusGeometry(0.165, 0.017, 10, 24);
-    wheelRing.rotateY(Math.PI / 2);
-    wheelRing.rotateZ(0.38);
-    wheelRing.translate(1.44, 1.14, -0.42);
-    interiorParts.push(wheelRing);
-    addBox(interiorParts, 0.04, 0.09, 0.09, 1.44, 1.14, -0.42, 0, 0, 0.38);
-    // Driver seat (-z) & dual passenger bench (+z) with headrests
-    addBox(interiorParts, 0.48, 0.10, 0.48, 1.02, 0.76, -0.42);
-    addBox(interiorParts, 0.10, 0.62, 0.46, 0.80, 1.10, -0.42, 0, 0, 0.12);
-    addBox(interiorParts, 0.08, 0.18, 0.22, 0.76, 1.50, -0.42);
-    addBox(interiorParts, 0.48, 0.10, 0.84, 1.02, 0.76, 0.32);
-    addBox(interiorParts, 0.10, 0.62, 0.82, 0.80, 1.10, 0.32, 0, 0, 0.12);
-    addBox(interiorParts, 0.08, 0.18, 0.22, 0.76, 1.50, 0.14);
-    addBox(interiorParts, 0.08, 0.18, 0.22, 0.76, 1.50, 0.50);
-    // Interior rear-view mirror
-    addBox(trimParts, 0.025, 0.055, 0.20, 1.48, 1.72, 0);
-    addCylinder(trimParts, 0.008, 0.008, 0.09, 8, 1.46, 1.78, 0, 0, 0.3);
-    // Black visor strobe shrouds behind top-left & top-right windscreen corners
-    for (const s of [-1, 1] as const) {
-      addBox(trimParts, 0.068, 0.046, 0.255, 1.428, 1.72, s * 0.45);
-    }
-
-    // 9. Dark cargo interior, crew bench & TWO aluminium forensic flight cases
-    addBox(interiorParts, 3.12, 0.04, 1.78, -0.92, 0.37, 0); // cargo floor pan
-    for (let rx = -2.35; rx <= 0.52; rx += 0.24) {
-      addBox(interiorParts, 0.028, 0.008, 1.68, rx, 0.392, 0);
-    }
-    // Ceiling liner, structural roof bows & dim cargo dome light
-    addBox(interiorParts, 3.10, 0.04, 1.68, -0.92, 1.85, 0);
-    for (const bx of [-2.05, -1.35, -0.65, 0.05]) {
-      addBox(interiorParts, 0.045, 0.036, 1.66, bx, 1.82, 0);
-    }
-    addBox(trimParts, 0.26, 0.022, 0.11, -0.02, 1.825, 0.18);
-    addBox(cargoLampParts, 0.22, 0.012, 0.08, -0.02, 1.815, 0.18);
-
-    // Interior walls, vertical structural ribs, wheel tubs & front bulkhead
-    addBox(interiorParts, 3.12, 1.48, 0.04, -0.92, 1.11, -0.87); // left (-z) wall
-    for (const rx of [-2.12, -1.56, -1.00, -0.44, 0.12, 0.56]) {
-      addBox(interiorParts, 0.046, 1.46, 0.045, rx, 1.11, -0.835);
-    }
-    addBox(interiorParts, 2.02, 1.48, 0.04, -1.47, 1.11, 0.87); // right (+z) rear quarter wall
-    addBox(interiorParts, 0.04, 1.48, 1.78, -2.46, 1.11, 0); // rear interior wall
-    addBox(interiorParts, 0.048, 1.48, 1.78, 0.635, 1.11, 0); // cab bulkhead
-    addBox(trimParts, 0.056, 0.36, 0.70, 0.625, 1.48, 0); // bulkhead inspection grille frame
-    for (const s of [-1, 1] as const) {
-      addBox(interiorParts, 0.82, 0.40, 0.25, REAR_AXLE_X, 0.58, s * 0.745);
-    }
-
-    // Forensic crew bench along -z wall (visible through open +z sliding doorway)
-    for (const segX of [-0.80, -0.28, 0.24]) {
-      addBox(interiorParts, 0.50, 0.074, 0.44, segX, 0.785, -0.61); // segmented seat cushion
-      addBox(interiorParts, 0.50, 0.36, 0.068, segX, 1.09, -0.81); // segmented backrest
-    }
-    for (const lx of [-0.98, -0.28, 0.42]) {
-      addBox(trimParts, 0.038, 0.38, 0.038, lx, 0.575, -0.42);
-      addBox(trimParts, 0.038, 0.38, 0.038, lx, 0.575, -0.79);
-      addBox(trimParts, 0.034, 0.034, 0.40, lx, 0.735, -0.605);
-    }
-    addBox(trimParts, 1.48, 0.030, 0.030, -0.28, 0.51, -0.42);
-
-    // TWO aluminium forensic flight cases (1 on floor by open doorway, 1 on the bench)
-    buildFlightCase(caseAlumParts, caseTrimParts, 0.14, 0.394, 0.20, 0.64, 0.28, 0.42, 0.16);
-    buildFlightCase(caseAlumParts, caseTrimParts, -0.18, 0.822, -0.57, 0.48, 0.22, 0.34, -0.14);
-
-    // 10. Four steel wheels with commercial hubcaps & sculpted tyre sidewalls
-    const tyreProfile = [
-      new THREE.Vector2(0.214, -0.094),
-      new THREE.Vector2(0.260, -0.106),
-      new THREE.Vector2(0.304, -0.112),
-      new THREE.Vector2(0.334, -0.104),
-      new THREE.Vector2(0.345, -0.082),
-      new THREE.Vector2(0.345, 0.082),
-      new THREE.Vector2(0.334, 0.104),
-      new THREE.Vector2(0.304, 0.112),
-      new THREE.Vector2(0.260, 0.106),
-      new THREE.Vector2(0.214, 0.094),
-      new THREE.Vector2(0.214, -0.094),
-    ];
-
-    const steelRimProfile = [
-      new THREE.Vector2(0.001, -0.072),
-      new THREE.Vector2(0.206, -0.072),
-      new THREE.Vector2(0.218, -0.092),
-      new THREE.Vector2(0.222, 0.094),
-      new THREE.Vector2(0.206, 0.102),
-      new THREE.Vector2(0.184, 0.056),
-      new THREE.Vector2(0.128, 0.058),
-      new THREE.Vector2(0.105, 0.078),
-      new THREE.Vector2(0.001, 0.078),
-    ];
-
-    // Commercial silver-grey utility centre hubcap leaving outer black steel rim & vents exposed
-    const hubcapProfile = [
-      new THREE.Vector2(0.124, 0.062),
-      new THREE.Vector2(0.118, 0.088),
-      new THREE.Vector2(0.098, 0.098),
-      new THREE.Vector2(0.066, 0.096),
-      new THREE.Vector2(0.052, 0.106),
-      new THREE.Vector2(0.001, 0.109),
-    ];
-
-    const wheelCoords: Array<[number, number, 1 | -1]> = [
-      [FRONT_AXLE_X, WHEEL_R, 1],
-      [FRONT_AXLE_X, WHEEL_R, -1],
-      [REAR_AXLE_X, WHEEL_R, 1],
-      [REAR_AXLE_X, WHEEL_R, -1],
-    ];
-
-    for (const [wx, wy, s] of wheelCoords) {
-      const tGeo = new THREE.LatheGeometry(tyreProfile, 32);
-      tGeo.rotateX(s === 1 ? Math.PI / 2 : -Math.PI / 2);
-      tGeo.translate(wx, wy, s * WHEEL_Z);
-      tyreParts.push(tGeo);
-
-      const rGeo = new THREE.LatheGeometry(steelRimProfile, 28);
-      rGeo.rotateX(s === 1 ? Math.PI / 2 : -Math.PI / 2);
-      rGeo.translate(wx, wy, s * WHEEL_Z);
-      steelRimParts.push(rGeo);
-
-      const hGeo = new THREE.LatheGeometry(hubcapProfile, 26);
-      hGeo.rotateX(s === 1 ? Math.PI / 2 : -Math.PI / 2);
-      hGeo.translate(wx, wy, s * WHEEL_Z);
-      hubcapParts.push(hGeo);
-    }
-
-    // Instanced geometries for wheel lug nuts & steel rim cooling holes
-    const lugNutGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.018, 6);
-    lugNutGeo.rotateX(Math.PI / 2);
-
-    const rimHoleGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.012, 10);
-    rimHoleGeo.rotateX(Math.PI / 2);
-
-    // Police light geometries (separate meshes animated by parent via name)
-    const beaconDomeGeo = buildBeaconDomeGeo();
-    const beaconRotorGeo = buildBeaconRotorGeo();
-    const strobeWsGeo = new THREE.BoxGeometry(0.022, 0.028, 0.22);
-    const strobeGrilleGeo = new THREE.BoxGeometry(0.022, 0.036, 0.15);
+    // 13. Visible dark cab interior (dashboard with flat y~1.185 top at x~1.84, steering wheel, seats)
+    buildCabInterior(interiorParts, interiorSeatParts, chromeParts, trimParts, panelGapParts);
 
     const geometries = {
-      bodyPaint: mergeList(bodyPaintParts),
-      trim: mergeList(trimParts),
-      glassCab: mergeList(glassCabParts),
-      glassOpaque: mergeList(glassOpaqueParts),
-      interior: mergeList(interiorParts),
-      caseAlum: mergeList(caseAlumParts),
-      caseTrim: mergeList(caseTrimParts),
-      tyre: mergeList(tyreParts),
-      steelRim: mergeList(steelRimParts),
-      hubcap: mergeList(hubcapParts),
-      headlight: mergeList(headlightParts),
-      taillight: mergeList(taillightParts),
-      indicator: mergeList(indicatorParts),
-      cargoLamp: mergeList(cargoLampParts),
-      plate: mergeList(plateParts),
-      lugNut: lugNutGeo,
-      rimHole: rimHoleGeo,
-      beaconDome: beaconDomeGeo,
-      beaconRotor: beaconRotorGeo,
-      strobeWs: strobeWsGeo,
-      strobeGrille: strobeGrilleGeo,
+      bodyPaint: mergeParts(bodyPaintParts),
+      trim: mergeParts(trimParts),
+      roofRail: mergeParts(roofRailParts),
+      panelGap: mergeParts(panelGapParts),
+      chrome: mergeParts(chromeParts),
+      alloyWheel: mergeParts(alloyWheelParts),
+      brakeDisc: mergeParts(brakeDiscParts),
+      tyre: mergeParts(tyreParts),
+      interior: mergeParts(interiorParts),
+      interiorSeat: mergeParts(interiorSeatParts),
+      plate: mergeParts(plateParts),
+      glassPrivacy: mergeParts(glassPrivacyParts),
+      glassCab: mergeParts(glassCabParts),
+      lensClear: mergeParts(lensClearParts),
+      amber: mergeParts(amberParts),
+      brakeRed: mergeParts(brakeRedParts),
+      plateLamp: mergeParts(plateLampParts),
+      headlightL: mergeParts(headlightLParts),
+      headlightR: mergeParts(headlightRParts),
+      taillightL: mergeParts(taillightLParts),
+      taillightR: mergeParts(taillightRParts),
     };
 
-    const makeStrobeMaterial = (): THREE.MeshStandardMaterial =>
+    const makeHeadlightMaterial = (): THREE.MeshStandardMaterial =>
       new THREE.MeshStandardMaterial({
-        color: "#182c4e",
-        map: strobeTex,
-        emissive: "#1f6bff",
-        emissiveMap: strobeTex,
-        emissiveIntensity: 0,
-        metalness: 0.16,
+        color: "#fff8ec",
+        emissive: "#fff3dc",
+        emissiveIntensity: 1.5,
+        metalness: 0.12,
+        roughness: 0.12,
+      });
+
+    const makeTaillightMaterial = (): THREE.MeshStandardMaterial =>
+      new THREE.MeshStandardMaterial({
+        color: "#5c0a08",
+        emissive: "#ff2a1a",
+        emissiveIntensity: 1.2,
+        metalness: 0.14,
         roughness: 0.14,
       });
 
     const materials = {
-      paint: new THREE.MeshStandardMaterial({
-        color: "#22303e",
-        metalness: 0.52,
-        roughness: 0.22,
+      bodyPaint: new THREE.MeshPhysicalMaterial({
+        color: "#2b2f36",
+        metalness: 0.56,
+        roughness: 0.35,
         roughnessMap: wetRoughTex,
+        clearcoat: 0.88,
+        clearcoatRoughness: 0.12,
+        reflectivity: 0.9,
       }),
       trim: new THREE.MeshStandardMaterial({
-        color: "#15191f",
-        metalness: 0.12,
-        roughness: 0.38,
+        color: "#171a20",
+        metalness: 0.08,
+        roughness: 0.50,
         roughnessMap: wetRoughTex,
       }),
-      glassCab: new THREE.MeshStandardMaterial({
-        color: "#0b141e",
-        metalness: 0.36,
-        roughness: 0.06,
-        transparent: true,
-        opacity: 0.46,
-        depthWrite: false,
-      }),
-      glassOpaque: new THREE.MeshStandardMaterial({
-        color: "#091018",
-        metalness: 0.48,
-        roughness: 0.06,
-      }),
-      interior: new THREE.MeshStandardMaterial({
-        color: "#13171d",
-        metalness: 0.10,
-        roughness: 0.82,
-      }),
-      caseAlum: new THREE.MeshStandardMaterial({
-        color: "#a4b0bc",
-        metalness: 0.86,
-        roughness: 0.26,
-      }),
-      caseTrim: new THREE.MeshStandardMaterial({
-        color: "#181c22",
-        metalness: 0.34,
-        roughness: 0.50,
-      }),
-      tyre: new THREE.MeshStandardMaterial({
-        color: "#b8bdc4",
-        map: tyreTex.albedo,
-        roughnessMap: tyreTex.roughness,
-        metalness: 0.04,
-        roughness: 0.54,
-      }),
-      steelRim: new THREE.MeshStandardMaterial({
-        color: "#1a1f26",
+      roofRail: new THREE.MeshStandardMaterial({
+        color: "#262b33",
         metalness: 0.72,
-        roughness: 0.38,
+        roughness: 0.30,
       }),
-      hubcap: new THREE.MeshStandardMaterial({
-        color: "#8b949e",
-        metalness: 0.62,
-        roughness: 0.28,
+      panelGap: new THREE.MeshStandardMaterial({
+        color: "#090b0e",
+        metalness: 0.04,
+        roughness: 0.92,
       }),
-      lugNut: new THREE.MeshStandardMaterial({
-        color: "#adb6c0",
-        metalness: 0.88,
-        roughness: 0.24,
-      }),
-      rimHole: new THREE.MeshStandardMaterial({
-        color: "#060709",
-        metalness: 0.08,
-        roughness: 0.94,
-      }),
-      headlight: new THREE.MeshStandardMaterial({
-        color: "#cfd6df",
-        emissive: "#ffe4b8",
-        emissiveIntensity: 0.52,
-        metalness: 0.18,
-        roughness: 0.10,
-      }),
-      taillight: new THREE.MeshStandardMaterial({
-        color: "#4a0b0d",
-        emissive: "#df1818",
-        emissiveIntensity: 0.58,
-        metalness: 0.14,
+      chrome: new THREE.MeshStandardMaterial({
+        color: "#d6dee6",
+        metalness: 0.94,
         roughness: 0.12,
       }),
-      indicator: new THREE.MeshStandardMaterial({
-        color: "#472909",
-        emissive: "#e06d10",
-        emissiveIntensity: 0.10,
-        metalness: 0.12,
-        roughness: 0.16,
+      alloyWheel: new THREE.MeshStandardMaterial({
+        color: "#9aa3ae",
+        metalness: 0.78,
+        roughness: 0.26,
       }),
-      cargoLamp: new THREE.MeshStandardMaterial({
-        color: "#d4dce4",
-        emissive: "#cfe0f5",
-        emissiveIntensity: 0.40,
-        metalness: 0.10,
-        roughness: 0.20,
+      brakeDisc: new THREE.MeshStandardMaterial({
+        color: "#6b727c",
+        metalness: 0.82,
+        roughness: 0.38,
+      }),
+      tyre: new THREE.MeshStandardMaterial({
+        color: "#c6cbd2",
+        map: tyreTex.albedo,
+        roughnessMap: tyreTex.roughness,
+        bumpMap: tyreTex.bump,
+        bumpScale: 0.008,
+        metalness: 0.04,
+        roughness: 0.62,
+      }),
+      interior: new THREE.MeshStandardMaterial({
+        color: "#191d23",
+        metalness: 0.08,
+        roughness: 0.78,
+      }),
+      interiorSeat: new THREE.MeshStandardMaterial({
+        color: "#242931",
+        metalness: 0.04,
+        roughness: 0.88,
       }),
       plate: new THREE.MeshStandardMaterial({
         map: plateTex,
-        metalness: 0.08,
-        roughness: 0.26,
-      }),
-      // Separate materials for each parent-animated police light mesh
-      beaconDome: new THREE.MeshStandardMaterial({
-        color: "#0d3b96",
-        emissive: "#1f6bff",
-        emissiveIntensity: 0,
         metalness: 0.12,
-        roughness: 0.10,
+        roughness: 0.24,
+      }),
+      glassPrivacy: new THREE.MeshPhysicalMaterial({
+        color: "#0a0f16",
+        metalness: 0.20,
+        roughness: 0.06,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.05,
+        reflectivity: 0.95,
+      }),
+      glassCab: new THREE.MeshPhysicalMaterial({
+        color: "#111b25",
+        metalness: 0.12,
+        roughness: 0.05,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.05,
         transparent: true,
-        opacity: 0.48,
+        opacity: 0.38,
         depthWrite: false,
       }),
-      beaconRotor: new THREE.MeshStandardMaterial({
-        color: "#ffffff",
-        map: rotorTex.albedo,
-        emissive: "#1f6bff",
-        emissiveMap: rotorTex.emissive,
-        emissiveIntensity: 0,
-        metalness: 0.72,
+      lensClear: new THREE.MeshPhysicalMaterial({
+        color: "#dce6f2",
+        metalness: 0.08,
+        roughness: 0.04,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        transparent: true,
+        opacity: 0.18,
+        depthWrite: false,
+      }),
+      amber: new THREE.MeshStandardMaterial({
+        color: "#804008",
+        emissive: "#d96c0a",
+        emissiveIntensity: 0.18,
+        metalness: 0.12,
         roughness: 0.18,
       }),
-      strobeWsL: makeStrobeMaterial(),
-      strobeWsR: makeStrobeMaterial(),
-      strobeGrilleL: makeStrobeMaterial(),
-      strobeGrilleR: makeStrobeMaterial(),
+      brakeRed: new THREE.MeshStandardMaterial({
+        color: "#6b0b0b",
+        emissive: "#d41c14",
+        emissiveIntensity: 0.35,
+        metalness: 0.14,
+        roughness: 0.18,
+      }),
+      plateLamp: new THREE.MeshStandardMaterial({
+        color: "#eef2f8",
+        emissive: "#fff4e0",
+        emissiveIntensity: 0.55,
+        metalness: 0.05,
+        roughness: 0.22,
+      }),
+      headlightL: makeHeadlightMaterial(),
+      headlightR: makeHeadlightMaterial(),
+      taillightL: makeTaillightMaterial(),
+      taillightR: makeTaillightMaterial(),
     };
 
     const textures = [
       plateTex,
       wetRoughTex,
-      strobeTex,
-      rotorTex.albedo,
-      rotorTex.emissive,
       tyreTex.albedo,
       tyreTex.roughness,
+      tyreTex.bump,
     ];
 
-    return { geometries, materials, textures, wheelCoords };
+    return { geometries, materials, textures };
   }, []);
-
-  useEffect(() => {
-    const dummy = new THREE.Object3D();
-
-    if (lugMeshRef.current) {
-      let idx = 0;
-      for (const [wx, wy, s] of assets.wheelCoords) {
-        for (let k = 0; k < 5; k++) {
-          const a = (k / 5) * Math.PI * 2;
-          dummy.position.set(
-            wx + Math.cos(a) * 0.082,
-            wy + Math.sin(a) * 0.082,
-            s * (WHEEL_Z + 0.097),
-          );
-          dummy.rotation.set(0, 0, a);
-          dummy.scale.set(1, 1, 1);
-          dummy.updateMatrix();
-          lugMeshRef.current.setMatrixAt(idx++, dummy.matrix);
-        }
-      }
-      lugMeshRef.current.instanceMatrix.needsUpdate = true;
-      lugMeshRef.current.computeBoundingSphere();
-    }
-
-    if (rimHoleMeshRef.current) {
-      let idx = 0;
-      for (const [wx, wy, s] of assets.wheelCoords) {
-        for (let k = 0; k < 12; k++) {
-          const a = (k / 12) * Math.PI * 2;
-          dummy.position.set(
-            wx + Math.cos(a) * 0.158,
-            wy + Math.sin(a) * 0.158,
-            s * (WHEEL_Z + 0.058),
-          );
-          dummy.rotation.set(0, 0, a);
-          dummy.scale.set(1, 1, 1);
-          dummy.updateMatrix();
-          rimHoleMeshRef.current.setMatrixAt(idx++, dummy.matrix);
-        }
-      }
-      rimHoleMeshRef.current.instanceMatrix.needsUpdate = true;
-      rimHoleMeshRef.current.computeBoundingSphere();
-    }
-  }, [assets]);
 
   useEffect(() => {
     return () => {
@@ -1749,156 +2192,43 @@ export function UnmarkedPoliceVan(props: ThreeElements["group"]) {
 
   return (
     <group {...props}>
+      <mesh geometry={assets.geometries.bodyPaint} material={assets.materials.bodyPaint} />
+      <mesh geometry={assets.geometries.trim} material={assets.materials.trim} />
+      <mesh geometry={assets.geometries.roofRail} material={assets.materials.roofRail} />
+      <mesh geometry={assets.geometries.panelGap} material={assets.materials.panelGap} />
+      <mesh geometry={assets.geometries.chrome} material={assets.materials.chrome} />
+      <mesh geometry={assets.geometries.alloyWheel} material={assets.materials.alloyWheel} />
+      <mesh geometry={assets.geometries.brakeDisc} material={assets.materials.brakeDisc} />
+      <mesh geometry={assets.geometries.tyre} material={assets.materials.tyre} />
+      <mesh geometry={assets.geometries.interior} material={assets.materials.interior} />
+      <mesh geometry={assets.geometries.interiorSeat} material={assets.materials.interiorSeat} />
+      <mesh geometry={assets.geometries.plate} material={assets.materials.plate} />
+      <mesh geometry={assets.geometries.glassPrivacy} material={assets.materials.glassPrivacy} />
+      <mesh geometry={assets.geometries.amber} material={assets.materials.amber} />
+      <mesh geometry={assets.geometries.brakeRed} material={assets.materials.brakeRed} />
+      <mesh geometry={assets.geometries.plateLamp} material={assets.materials.plateLamp} />
       <mesh
-        geometry={assets.geometries.bodyPaint}
-        material={assets.materials.paint}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        geometry={assets.geometries.trim}
-        material={assets.materials.trim}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        geometry={assets.geometries.interior}
-        material={assets.materials.interior}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        geometry={assets.geometries.caseAlum}
-        material={assets.materials.caseAlum}
-        castShadow={false}
-        receiveShadow={false}
+        name="headlight-L"
+        geometry={assets.geometries.headlightL}
+        material={assets.materials.headlightL}
       />
       <mesh
-        geometry={assets.geometries.caseTrim}
-        material={assets.materials.caseTrim}
-        castShadow={false}
-        receiveShadow={false}
+        name="headlight-R"
+        geometry={assets.geometries.headlightR}
+        material={assets.materials.headlightR}
       />
       <mesh
-        geometry={assets.geometries.tyre}
-        material={assets.materials.tyre}
-        castShadow={false}
-        receiveShadow={false}
+        name="taillight-L"
+        geometry={assets.geometries.taillightL}
+        material={assets.materials.taillightL}
       />
       <mesh
-        geometry={assets.geometries.steelRim}
-        material={assets.materials.steelRim}
-        castShadow={false}
-        receiveShadow={false}
+        name="taillight-R"
+        geometry={assets.geometries.taillightR}
+        material={assets.materials.taillightR}
       />
-      <mesh
-        geometry={assets.geometries.hubcap}
-        material={assets.materials.hubcap}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <instancedMesh
-        ref={lugMeshRef}
-        args={[assets.geometries.lugNut, assets.materials.lugNut, 20]}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <instancedMesh
-        ref={rimHoleMeshRef}
-        args={[assets.geometries.rimHole, assets.materials.rimHole, 48]}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        geometry={assets.geometries.glassOpaque}
-        material={assets.materials.glassOpaque}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        geometry={assets.geometries.headlight}
-        material={assets.materials.headlight}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        geometry={assets.geometries.taillight}
-        material={assets.materials.taillight}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        geometry={assets.geometries.indicator}
-        material={assets.materials.indicator}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        geometry={assets.geometries.cargoLamp}
-        material={assets.materials.cargoLamp}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        geometry={assets.geometries.plate}
-        material={assets.materials.plate}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        name="strobe-ws-L"
-        position={[1.466, 1.72, -0.45]}
-        geometry={assets.geometries.strobeWs}
-        material={assets.materials.strobeWsL}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        name="strobe-ws-R"
-        position={[1.466, 1.72, 0.45]}
-        geometry={assets.geometries.strobeWs}
-        material={assets.materials.strobeWsR}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        name="strobe-grille-L"
-        position={[2.556, 0.795, -0.24]}
-        geometry={assets.geometries.strobeGrille}
-        material={assets.materials.strobeGrilleL}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        name="strobe-grille-R"
-        position={[2.556, 0.795, 0.24]}
-        geometry={assets.geometries.strobeGrille}
-        material={assets.materials.strobeGrilleR}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        name="beacon-rotor"
-        position={[BEACON_X, BEACON_ROTOR_Y, BEACON_Z]}
-        geometry={assets.geometries.beaconRotor}
-        material={assets.materials.beaconRotor}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        name="beacon-dome"
-        position={[BEACON_X, BEACON_DOME_Y, BEACON_Z]}
-        geometry={assets.geometries.beaconDome}
-        material={assets.materials.beaconDome}
-        castShadow={false}
-        receiveShadow={false}
-      />
-      <mesh
-        geometry={assets.geometries.glassCab}
-        material={assets.materials.glassCab}
-        castShadow={false}
-        receiveShadow={false}
-      />
+      <mesh geometry={assets.geometries.glassCab} material={assets.materials.glassCab} />
+      <mesh geometry={assets.geometries.lensClear} material={assets.materials.lensClear} />
     </group>
   );
 }

@@ -37,7 +37,6 @@ export interface EducationItem {
 
 export const PROFILE = {
   name: "Matéo Busalli",
-  email: "redacted@example.invalid",
   github: "https://github.com/MateoBusalli",
   linkedin: "https://www.linkedin.com/in/mateo-busalli",
   location: { fr: "Montpellier, France", en: "Montpellier, France" },

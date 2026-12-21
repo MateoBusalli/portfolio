@@ -632,7 +632,7 @@ export function badgeBackInfoTexture(info: BadgeBackInfo) {
 }
 
 /* Étiquette collée sur la face d'un dossier */
-export function folderStickerTexture(code: string, title: string, date: string) {
+export function folderStickerTexture(code: string, title: string, date: string, lang: "fr" | "en" = "fr") {
   return make(512, 256, (c) => {
     c.fillStyle = "#f4f1e8"
     c.fillRect(0, 0, 512, 256)
@@ -645,7 +645,7 @@ export function folderStickerTexture(code: string, title: string, date: string) 
     c.stroke()
     c.fillStyle = "#1b1b1b"
     c.font = `700 30px ${MONO}`
-    c.fillText(`SCELLÉ ${code}`, 30, 58)
+    c.fillText(`${lang === "en" ? "EXHIBIT" : "SCELLÉ"} ${code}`, 30, 58)
     let size = 40
     c.font = `800 ${size}px ${SANS}`
     while (c.measureText(title).width > 450 && size > 20) {

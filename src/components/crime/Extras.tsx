@@ -29,7 +29,11 @@ export function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext
 }
 
 /** Props d'un objet cliquable quand aucune pièce n'est ouverte */
-export function clickable(onHit: (e: ThreeEvent<MouseEvent>) => void, enabled = () => fx.idle && !fx.peek) {
+/** on peut cliquer une pièce : aucune n'est ouverte, ou l'on regarde le bloqueur
+    d'écriture (gros plan sur le bureau : ce qui est posé dessus reste cliquable) */
+export const pickable = () => fx.idle && (!fx.peek || fx.peek === "kit")
+
+export function clickable(onHit: (e: ThreeEvent<MouseEvent>) => void, enabled = pickable) {
   return {
     // pas de stopPropagation au survol : le contour jaune (Outlined) doit le recevoir
     onPointerOver: () => {
@@ -102,7 +106,7 @@ function Coat3D({ onPeek, note }: { onPeek: (id: string | null) => void; note: N
     <group
       onPointerOver={() => {
         hot.current = true
-        if (fx.idle && !fx.peek) document.body.style.cursor = "pointer"
+        if (pickable()) document.body.style.cursor = "pointer"
       }}
       onPointerOut={() => {
         hot.current = false
@@ -301,7 +305,7 @@ export function CoatRack({ position, rotation, onPeek, lang }: { position: V3; r
         <planeGeometry args={[0.1, 0.1]} />
         <meshBasicMaterial visible={false} />
       </mesh>
-      <Outlined enabled={() => fx.idle && !fx.peek}>
+      <Outlined enabled={pickable}>
       <Cyl r={[0.17, 0.2]} h={0.04} color="#2a1c14" rough={0.6} position={[0, 0.02, 0]} />
       <Cyl r={0.022} h={1.82} color="#3a271a" rough={0.5} position={[0, 0.93, 0]} />
       <mesh position={[0, 1.85, 0]} castShadow>
@@ -506,7 +510,7 @@ export function Safe({ position, onPeek, lang }: { position: V3; onPeek: (id: st
   }, [])
   const toPeek = () => onPeek(openRef.current === "open" ? "safe-in" : "safe")
   return (
-    <Outlined enabled={() => fx.idle && !fx.peek}>
+    <Outlined enabled={pickable}>
       <group position={position}>
         <group {...clickable(toPeek)}>
           {/* caisson (modèle Gemini) : parois, pieds, feutrine, charnières */}

@@ -35,9 +35,6 @@ export function NoWebglPage() {
           <a href="/Mateo_Busalli_CV.pdf" download className={`${btn} border-[var(--marker)] bg-[var(--marker)] text-black hover:text-black`}>
             {t({ fr: "Télécharger le CV (PDF)", en: "Download the CV (PDF)" })}
           </a>
-          <a href={`mailto:${PROFILE.email}`} className={btn}>
-            {PROFILE.email}
-          </a>
           <a href={PROFILE.linkedin} target="_blank" rel="noreferrer" className={btn}>
             LinkedIn
           </a>

@@ -497,7 +497,10 @@ export function WindowModel({
       // peinture mate, légèrement cassée : un blanc pur brillant virait au plastique sous les gyrophares
       color: "#e4e0d6",
       map: woodPaintTex,
-      roughness: 0.86,
+      // relief des coups de pinceau et du grain du bois sous la peinture
+      bumpMap: woodPaintTex,
+      bumpScale: 0.6,
+      roughness: 0.78,
       metalness: 0,
     })
 
@@ -518,7 +521,7 @@ export function WindowModel({
       map: grimeTex,
       transparent: true,
       depthWrite: false,
-      opacity: 0.35,
+      opacity: 0.16,
       roughness: 0.68,
       metalness: 0.0,
     })
@@ -879,8 +882,8 @@ export function WindowModel({
           emissive="#2f5bff"
           emissiveIntensity={0.1}
           toneMapped={false}
-          roughness={1}
-          metalness={0}
+          roughness={0.12}
+          metalness={0.05}
         />
       </mesh>
       <mesh geometry={g.glassPaneGeo} position={[0.345, 0, 0]}>
@@ -890,8 +893,8 @@ export function WindowModel({
           emissive="#3d6bff"
           emissiveIntensity={0.1}
           toneMapped={false}
-          roughness={1}
-          metalness={0}
+          roughness={0.12}
+          metalness={0.05}
         />
       </mesh>
 

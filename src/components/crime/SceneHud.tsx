@@ -9,7 +9,6 @@ import { EVIDENCE, evidenceById, type EvidenceId } from "./evidence"
 import { BLACKOUT_MS, EGG_COUNT, foundEggs } from "./eggs"
 import { touchText, useCompact } from "./useCompact"
 import { FRAGMENTS, IMAGE_HASH, caseState, fragCount, useCase, type CaseState } from "./investigation"
-import { setQuality, useQuality } from "./quality"
 
 const pad = (n: number) => String(n).padStart(2, "0")
 const d = (s: number) => ({ "--d": `${s}s` }) as React.CSSProperties
@@ -77,7 +76,6 @@ export function OverviewHud({
       </header>
 
       <nav className="cs-rise pointer-events-auto absolute right-5 top-6 flex items-center gap-2 sm:right-9 sm:top-8" style={at(0.24)}>
-        <QualitySwitch />
         <div className="cs-seg rounded-[2px]" role="group" aria-label={t({ fr: "Langue", en: "Language" })}>
           {(["fr", "en"] as const).map((l) => (
             <button
@@ -485,21 +483,3 @@ export function CaseToast() {
   )
 }
 
-/* Expérience complète (rue derrière la fenêtre, pluie) ou mode léger */
-function QualitySwitch() {
-  const { t } = useI18n()
-  const q = useQuality()
-  const opts = [
-    { id: "full" as const, label: t({ fr: "Complet", en: "Full" }), title: t({ fr: "Expérience complète : la rue sous la pluie derrière la fenêtre", en: "Full experience: the rainy street behind the window" }) },
-    { id: "perf" as const, label: t({ fr: "Léger", en: "Lite" }), title: t({ fr: "Mode performance : plus fluide sur les petites machines", en: "Performance mode: smoother on smaller devices" }) },
-  ]
-  return (
-    <div className="cs-seg rounded-[2px]" role="group" aria-label={t({ fr: "Qualité d'affichage", en: "Display quality" })}>
-      {opts.map((o) => (
-        <button key={o.id} type="button" className="h-full rounded-none" title={o.title} data-state={q === o.id ? "on" : "off"} aria-pressed={q === o.id} onClick={() => q !== o.id && setQuality(o.id)}>
-          {o.label}
-        </button>
-      ))}
-    </div>
-  )
-}

@@ -9,7 +9,8 @@ import { isFramed, isPortal } from "@/components/crime/portals"
 import { loadPortalViews, PortalSurface } from "@/components/crime/PortalSurface"
 import { touchText, useCompact } from "@/components/crime/useCompact"
 import { useCase } from "@/components/crime/investigation"
-import { BlackoutFx, CaseHud, CaseToast, Dock, EvidencePages, EvidenceTag, Key, Loader, OverviewHud, SceneControls } from "@/components/crime/SceneHud"
+import { BlackoutFx, CaseHud, CaseToast, Dock, EvidencePages, EvidenceTag, Key, OverviewHud, SceneControls } from "@/components/crime/SceneHud"
+import { Intro } from "@/components/crime/intro/Intro"
 import { findEgg, fx, powerOff, startBlackout } from "@/components/crime/eggs"
 import { CornerUpLeft } from "lucide-react"
 import "@/components/crime/scene.css"
@@ -56,7 +57,6 @@ export function CrimeScenePage() {
   const [closing, setClosing] = useState(false)
   const [ready, setReady] = useState(false)
   const [loaded, setLoaded] = useState(false)
-  const [line, setLine] = useState(0)
   const timers = useRef<number[]>([])
   const tip = useRef<HTMLDivElement>(null)
   const busy = useRef(false)
@@ -128,21 +128,11 @@ export function CrimeScenePage() {
     []
   )
 
-  // Écran de chargement : acquisition, une piste par pièce (~1,5 s)
-  useEffect(() => {
-    if (reduced) {
-      setLine(EVIDENCE.length)
-      return
-    }
-    const iv = window.setInterval(() => setLine((l) => Math.min(l + 1, EVIDENCE.length)), 240)
-    return () => window.clearInterval(iv)
-  }, [reduced])
-  useEffect(() => {
-    if (ready && line >= EVIDENCE.length) {
-      const id = window.setTimeout(() => setLoaded(true), reduced ? 0 : 900) // le temps de lire « vérifié »
-      return () => window.clearTimeout(id)
-    }
-  }, [ready, line, reduced])
+  // fin du chargement : l'intro (archives, briefing) décide, une fois la scène prête
+  const introDone = useCallback(() => setLoaded(true), [])
+  /** l'intro a fini de se fondre dans la scène (la scène 3D démarre avant, sous elle) */
+  const [introOver, setIntroOver] = useState(false)
+  const introEnd = useCallback(() => setIntroOver(true), [])
 
   /* Ouvrir une pièce : la caméra part d'abord, le contenu suit.
      - portable, badge, téléphone, serveur : interface collée sur l'objet
@@ -391,7 +381,7 @@ export function CrimeScenePage() {
         />
       </Suspense>
 
-      {loaded && (
+      {loaded && introOver && (
         <OverviewHud
           visible={!focused && !peek}
           delay={reduced ? 0 : 3.1}
@@ -403,7 +393,7 @@ export function CrimeScenePage() {
 
       <EvidenceTag ref={tip} id={hovered} visible={!!hovered && !focused && !peek} />
       <CaseToast />
-      <CaseHud show={!focused && loaded} />
+      <CaseHud show={!focused && loaded && introOver} />
       <BlackoutFx />
 
       {peek && (
@@ -546,7 +536,7 @@ export function CrimeScenePage() {
         <p className="cs-swipe">{t({ fr: "Glissez pour parcourir", en: "Swipe to explore" })}</p>
       )}
 
-      <Loader step={line} ready={ready} gone={loaded} />
+      <Intro ready={ready} reduced={reduced} onDone={introDone} onEnd={introEnd} />
     </div>
   )
 }

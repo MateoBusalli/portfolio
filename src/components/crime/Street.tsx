@@ -10,6 +10,7 @@ import { useFrame, useThree } from "@react-three/fiber"
 import * as THREE from "three"
 import { findEgg } from "./eggs"
 import { quality, useQuality } from "./quality"
+import { PrerenderedStreet, STREET_VIDEO } from "./PrerenderedStreet"
 import { APPROACH_S, EXIT_S, EYE, EYE_PITCH, STREET_LIGHT_LAYER, lookingOut, setTripPhase, tickTrip, trip, tripActive } from "./trip"
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
@@ -19,7 +20,7 @@ const easeInOut = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p 
 const loadStreet = () => import("./StreetScene")
 const StreetSceneContent = lazy(loadStreet)
 // expérience complète : téléchargée dès le départ, prête (et compilée) avant l'intro
-if (typeof window !== "undefined" && quality() === "full") void loadStreet()
+if (typeof window !== "undefined" && quality() === "full" && !STREET_VIDEO) void loadStreet()
 
 export function StreetScene() {
   const q = useQuality()
@@ -31,6 +32,8 @@ export function StreetScene() {
   }, [])
   // mode léger : pas de rue (sauf le temps de la sortie par la fenêtre)
   if (q !== "full" && !onTrip) return null
+  // rue précalculée (vidéo + profondeur) ; la scène 3D ne sert plus qu'au précalcul
+  if (STREET_VIDEO) return <PrerenderedStreet />
   return (
     <Suspense fallback={null}>
       <StreetSceneContent />
@@ -58,6 +61,10 @@ export function WindowTrip({ peek }: { peek: string | null }) {
       pitch: EYE_PITCH,
       look: new THREE.Vector3(),
       dir: new THREE.Vector3(),
+      // départ du recul (là où l'on était à la vitre)
+      backPos: new THREE.Vector3(),
+      backLook: new THREE.Vector3(),
+      backFov: 44,
       euler: new THREE.Euler(0, 0, 0, "YXZ"),
     }),
     []
@@ -73,8 +80,11 @@ export function WindowTrip({ peek }: { peek: string | null }) {
       s.pitch = EYE_PITCH
       setTripPhase("approach")
     } else if (peek !== "street" && tripActive()) {
-      cam.fov = s.fov
-      cam.updateProjectionMatrix()
+      // recul : le même mouvement que l'approche, à l'envers (voir useFrame)
+      s.backPos.copy(camera.position)
+      camera.getWorldDirection(s.dir)
+      s.backLook.copy(camera.position).add(s.dir)
+      s.backFov = cam.fov
       setTripPhase("exit")
       findEgg("window")
     }
@@ -95,7 +105,20 @@ export function WindowTrip({ peek }: { peek: string | null }) {
     const ph = trip.phase
     const t = trip.t
     if (ph === "exit") {
-      if (t > EXIT_S) setTripPhase("off")
+      // on recule de la vitre jusqu'à la vue d'ensemble, champ qui s'ouvre, même
+      // courbe que l'approche ; la vue reprend ensuite la main sans à-coup
+      const e = easeInOut(clamp01(t / EXIT_S))
+      camera.position.lerpVectors(s.backPos, s.fromPos, e)
+      s.look.lerpVectors(s.backLook, s.fromLook, e)
+      cam.fov = THREE.MathUtils.lerp(s.backFov, s.fov, e)
+      cam.updateProjectionMatrix()
+      camera.up.set(0, 1, 0)
+      camera.lookAt(s.look)
+      if (t > EXIT_S) {
+        cam.fov = s.fov
+        cam.updateProjectionMatrix()
+        setTripPhase("off")
+      }
       return
     }
     if (ph === "approach") {

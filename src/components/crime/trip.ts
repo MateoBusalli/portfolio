@@ -16,7 +16,8 @@ export const trip = {
 if (import.meta.env.DEV) (window as unknown as { __trip?: unknown }).__trip = trip
 
 export const APPROACH_S = 1.9
-export const EXIT_S = 1.2
+/** le recul est le même mouvement que l'approche, à l'envers */
+export const EXIT_S = APPROACH_S
 
 export function setTripPhase(p: TripPhase) {
   trip.phase = p
@@ -30,8 +31,11 @@ export function tickTrip(dt: number) {
 
 /** la caméra est menée par WindowTrip (approche et regard par la fenêtre) */
 export const tripActive = () => trip.phase === "approach" || trip.phase === "window"
+/** la caméra est menée par WindowTrip, recul compris (la vue d'ensemble attend) */
+export const cameraOnTrip = () => trip.phase !== "off"
 /** on regarde dehors de près : la rue se voit en entier (plus de coque) */
-export const lookingOut = () => trip.phase === "window" || (trip.phase === "approach" && trip.t > APPROACH_S * 0.6)
+export const lookingOut = () =>
+  trip.phase === "window" || (trip.phase === "approach" && trip.t > APPROACH_S * 0.6) || (trip.phase === "exit" && trip.t < EXIT_S * 0.4)
 
 /* ─── Géographie (repère de la maquette, 1 = 1 m) ───
    Pièce : x de -3 à 3, sol à y = 0 = premier étage. Le mur de la fenêtre est
@@ -58,13 +62,16 @@ export const EYE = { x: -2.74, y: 1.37, z: 0.6 - 0.345 }
 export const EYE_PITCH = -0.32
 
 /* ─── Feux de police : rythme commun à la rue et à la lumière de la fenêtre ─── */
+/** boucle de la rue précalculée (vidéo) : tous les feux reviennent au même état
+    au bout de LOOP_S (stroboscopes : 20 cycles de 0,42 s ; gyrophares : 19 tours) */
+export const LOOP_S = 8.4
 /** vitesse des gyrophares de toit (rad/s) : un peu plus de 2 tours par seconde */
-export const BEACON_SPEED = Math.PI * 4.6
+export const BEACON_SPEED = (Math.PI * 2 * 19) / LOOP_S
 /** décalage d'horloge de chaque véhicule (fourgon, voiture, voiture) */
 export const VEHICLE_PHASES = [0, 0.37, 0.61] as const
 /** fourgon (le plus proche de la fenêtre) : position au sol et cap, repère de la maquette */
-/** sur la voie d'en face (côté des immeubles d'en face), garé dans le sens de la circulation */
-export const VAN = { x: STREET.x - 1.9, z: 7.5, rotY: -Math.PI / 2 + 0.05, roofY: 1.95 }
+/** sur la voie d'en face (côté des immeubles d'en face), capot vers -z */
+export const VAN = { x: STREET.x - 1.9, z: 5.2, rotY: Math.PI / 2 + 0.05, roofY: 1.95 }
 /** angle du faisceau du fourgon (repère du véhicule) quand il pointe vers notre fenêtre */
 export const VAN_TO_WINDOW = (() => {
   const wx = WINDOW.x - VAN.x
@@ -80,3 +87,8 @@ export const VAN_TO_WINDOW = (() => {
     regarde par la fenêtre. Sinon chaque objet de la maquette calculerait six
     lumières de plus pour une rue qu'on ne voit qu'à travers la vitre. */
 export const STREET_LIGHT_LAYER = 3
+
+/** Horloge des feux de la rue. Rue précalculée : le temps de la vidéo (plus le
+    temps de l'horloge au début du précalcul), pour que la lumière bleue qui
+    entre dans la pièce suive les gyrophares de l'image. Sinon : rien (horloge 3D). */
+export const streetClock = { get: null as null | (() => number | null) }

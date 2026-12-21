@@ -1,4 +1,4 @@
-/* Rue haussmannienne mouillée : chaussée, caniveaux pavés, trottoirs, potelets, réverbères (modèle conçu avec Gemini) */
+/* Rue haussmannienne mouillée : chaussée, caniveaux pavés, trottoirs, potelets (réverbères : ParisLamp) (modèle conçu avec Gemini) */
 import { useEffect, useMemo, useRef } from "react";
 import type { ThreeElements } from "@react-three/fiber";
 import * as THREE from "three";
@@ -1592,27 +1592,6 @@ export function WetStreet(props: ThreeElements["group"]) {
       <instancedMesh
         ref={bollardRef}
         args={[assets.bollardGeo, assets.greenIronMat, assets.bollardMatrices.length]}
-        castShadow={false}
-        receiveShadow={false}
-        frustumCulled={false}
-      />
-      <instancedMesh
-        ref={lampPostRef}
-        args={[assets.lampPostGeo, assets.greenIronMat, assets.lampMatrices.length]}
-        castShadow={false}
-        receiveShadow={false}
-        frustumCulled={false}
-      />
-      <instancedMesh
-        ref={lampGlassRef}
-        args={[assets.lampGlassGeo, assets.lampGlassMat, assets.lampMatrices.length]}
-        castShadow={false}
-        receiveShadow={false}
-        frustumCulled={false}
-      />
-      <instancedMesh
-        ref={lampCoreRef}
-        args={[assets.lampCoreGeo, assets.lampCoreMat, assets.lampMatrices.length]}
         castShadow={false}
         receiveShadow={false}
         frustumCulled={false}

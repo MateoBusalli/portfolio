@@ -8,8 +8,8 @@ import * as THREE from "three"
 import { useI18n } from "@/context/i18n"
 import { Ctx } from "./primitives"
 import { fx, powerOff } from "./eggs"
-import { anchorRef } from "./portals"
-import { clickable, MONO, Outlined, SANS } from "./Extras"
+import { anchorRef, ReplicaCtx } from "./portals"
+import { clickable, MONO, Outlined, pickable, SANS } from "./Extras"
 import { DrawerContents, KeyRing } from "./DrawerModels"
 import { LockHousing, LockWheel } from "./SmallProps"
 import { ACQ_MS, DRAWER_CODE, FRAGMENTS, IMAGE_HASH, USB_PIN, acq, caseState, findFragment, setCase, useCase } from "./investigation"
@@ -224,6 +224,7 @@ export function DeskDrawer({
   const book = useMemo(() => notebookTexture(lang === "fr"), [lang])
   useEffect(() => () => digitTex.dispose(), [digitTex])
   useEffect(() => () => book.dispose(), [book])
+  const replica = useContext(ReplicaCtx)
   const inDrawer = () => fx.peek === "drawer"
 
   useFrame((_, dt) => {
@@ -250,7 +251,7 @@ export function DeskDrawer({
       openT.current += openV.current * h
     }
     if (slide.current) slide.current.position.z = openT.current * 0.3
-    const fresh = state.drawer && openT.current > 0.85 && !state.frags[2] ? caseState() : null
+    const fresh = !replica && state.drawer && openT.current > 0.85 && !state.frags[2] ? caseState() : null
     if (fresh && fresh.drawer && !fresh.frags[2])
       findFragment(2, {
         title: { fr: "Le tiroir du bureau", en: "The desk drawer" },
@@ -281,7 +282,7 @@ export function DeskDrawer({
       {/* fermé : de face sur le cadenas (le plateau du bureau déborde au-dessus) ;
           ouvert : vue plongeante sur le contenu du tiroir sorti */}
       <mesh
-        ref={anchorRef("drawer")}
+        ref={replica ? undefined : anchorRef("drawer")}
         position={state.drawer ? [0, -0.05, 0.2] : [0.06, 0, 0.03]}
         rotation={[state.drawer ? -1.0 : -0.22, 0, 0]}
         raycast={() => null}
@@ -289,9 +290,9 @@ export function DeskDrawer({
         <planeGeometry args={[0.1, 0.1]} />
         <meshBasicMaterial visible={false} />
       </mesh>
-      <pointLight ref={lamp} position={[0.05, 0.3, 0.45]} color="#fff1dc" intensity={0} distance={1.4} decay={1.4} />
+      {!replica && <pointLight ref={lamp} position={[0.05, 0.3, 0.45]} color="#fff1dc" intensity={0} distance={1.4} decay={1.4} />}
       <group ref={slide}>
-        <Outlined enabled={() => fx.idle && !fx.peek}>
+        <Outlined enabled={pickable}>
           <group {...clickable(() => onPeek("drawer"))}>
             {/* façade + poignée */}
             <mesh material={wood} scale={[0.472, 0.148, 0.018]} castShadow receiveShadow>
