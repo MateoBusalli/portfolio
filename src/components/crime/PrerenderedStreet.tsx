@@ -155,7 +155,10 @@ const flash3 = (u: number) => {
 export function PrerenderedStreet() {
   const res = useMemo(() => {
     const video = document.createElement("video")
-    video.src = `${BASE}street/street-loop.mp4`
+    // téléphones : version 1280 x 828 (H.264 niveau 4.0). L'originale, 2400 x 1552,
+    // dépasse ce que beaucoup de téléphones savent décoder (la rue restait noire)
+    const small = window.matchMedia("(pointer: coarse), (max-width: 767px)").matches
+    video.src = `${BASE}street/${small ? "street-loop-720" : "street-loop"}.mp4`
     video.loop = true
     video.muted = true
     video.playsInline = true
@@ -229,10 +232,10 @@ export function PrerenderedStreet() {
   const V = useMemo(
     () => [
       // fourgons, puis voitures : position des feux, phase de leur horloge, toit (demi-largeur x, demi-longueur z, hauteur)
-      { p: [VAN.x, VAN.z], ph: 0, roof: [0.8, 2.3, 1.96] },
-      { p: [VAN.x + 0.08, VAN.z + 6.6], ph: 0.83, roof: [0.8, 2.3, 1.96] },
-      { p: [STREET.x - 1.7, -6], ph: 0.37, roof: [0.55, 0.9, 1.43] },
-      { p: [STREET.x + 2.2, -1.5], ph: 0.61, roof: [0.6, 0.9, 1.43] },
+      { p: [VAN.x, VAN.z], ph: 0, roof: [0.75, 2.1, 1.95] },
+      { p: [VAN.x + 0.08, VAN.z + 6.6], ph: 0.83, roof: [0.75, 2.1, 1.95] },
+      { p: [STREET.x - 1.7, -6], ph: 0.37, roof: [0.55, 0.9, 1.45] },
+      { p: [STREET.x + 2.2, -1.5], ph: 0.61, roof: [0.6, 1.2, 1.64] },
     ],
     []
   )

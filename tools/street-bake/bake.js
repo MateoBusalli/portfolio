@@ -36,6 +36,11 @@ export async function bake({ mode = 'color', N = 210, FPS = 25, server = 'http:/
     if (skip) { moved.push([o, o.layers.mask]); o.layers.set(5) }
   })
 
+  // projecteurs de la pièce (lampe du dossier de l'intro, torche) : ils portent jusque
+  // dans la rue à travers le mur, on les éteint le temps de chaque rendu
+  const roomSpots = []
+  scene.traverse((o) => { if (o.isSpotLight && !inRoot.has(o)) roomSpots.push(o) })
+
   // temps virtuel : chaque image avance exactement de 1/FPS
   const realNow = performance.now.bind(performance)
   let vt = realNow()
@@ -85,20 +90,32 @@ export async function bake({ mode = 'color', N = 210, FPS = 25, server = 'http:/
   const img = ctx.createImageData(W, H)
   let t0 = null
   try {
+    // l'ambiance de la pièce s'éteint et le brouillard s'installe peu à peu quand on
+    // regarde dehors : on laisse passer ce fondu avant la première image
+    const WARM = 200
+    for (let i = 0; i < WARM; i++) {
+      vt = base + (i * 1000) / FPS
+      await new Promise((r) => requestAnimationFrame(r))
+    }
     for (let i = 0; i < N; i++) {
-      vt = base + 5000 + (i * 1000) / FPS
+      vt = base + ((WARM + i) * 1000) / FPS
       await frame()
       await frame()
       if (i === 0) t0 = clock.elapsedTime
       scene.traverse((o) => { if (o.isLight && o.castShadow && o.shadow) o.shadow.needsUpdate = true })
       gl.shadowMap.needsUpdate = true
+      // le tri des petits objets de la pièce (SmallCull) remet les calques à chaque image
+      for (const [o] of moved) o.layers.set(5)
       const prevTM = gl.toneMapping
       const prevClear = gl.getClearAlpha()
       gl.toneMapping = THREE.NoToneMapping
       if (depth) { scene.overrideMaterial = distMat; gl.setClearColor(0x000000, 1) }
       const fog = scene.fog
       if (depth) scene.fog = null
+      const lit = roomSpots.map((l) => l.intensity)
+      for (const l of roomSpots) l.intensity = 0
       cube.update(gl, scene)
+      roomSpots.forEach((l, k) => { l.intensity = lit[k] })
       scene.overrideMaterial = null
       scene.fog = fog
       gl.setRenderTarget(outRT)

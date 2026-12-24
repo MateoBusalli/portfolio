@@ -63,10 +63,10 @@ export const EYE_PITCH = -0.32
 
 /* ─── Feux de police : rythme commun à la rue et à la lumière de la fenêtre ─── */
 /** boucle de la rue précalculée (vidéo) : tous les feux reviennent au même état
-    au bout de LOOP_S (stroboscopes : 20 cycles de 0,42 s ; gyrophares : 19 tours) */
+    au bout de LOOP_S (stroboscopes : 20 cycles de 0,42 s, 16 pour la lunette arrière ; gyrophares : 27 tours) */
 export const LOOP_S = 8.4
-/** vitesse des gyrophares de toit (rad/s) : un peu plus de 2 tours par seconde */
-export const BEACON_SPEED = (Math.PI * 2 * 19) / LOOP_S
+/** vitesse des gyrophares de toit (rad/s) : 3,2 tours par seconde */
+export const BEACON_SPEED = (Math.PI * 2 * 27) / LOOP_S
 /** décalage d'horloge de chaque véhicule (fourgon, voiture, voiture) */
 export const VEHICLE_PHASES = [0, 0.37, 0.61] as const
 /** fourgon (le plus proche de la fenêtre) : position au sol et cap, repère de la maquette */

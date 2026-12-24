@@ -2,7 +2,8 @@
    expérience complète, ou le temps de la sortie par la fenêtre).
    Dans la maquette elle ne se voit QUE par la vitre : une coque invisible (qui
    n'écrit que la profondeur) l'entoure, percée à l'endroit de la fenêtre.
-   Modèles conçus avec Gemini (dossier street/). */
+   Décor conçu avec Gemini (dossier street/) ; véhicules et gyrophares : ceux du
+   jeu Escorte (street/escorte, fichier généré). */
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import { useFrame, useThree, type ThreeElements } from "@react-three/fiber"
 import * as THREE from "three"
@@ -11,11 +12,7 @@ import { Ctx } from "./primitives"
 import { WetStreet } from "./street/WetStreet"
 import { PoliceCordon } from "./street/PoliceCordon"
 import { HaussmannFacade } from "./street/HaussmannFacade"
-import { UnmarkedPoliceCar } from "./street/UnmarkedPoliceCar"
-import { UnmarkedPoliceVan } from "./street/UnmarkedPoliceVan"
-import { LedRoofBeacon } from "./street/LedRoofBeacon"
-import { DashStrobe } from "./street/DashStrobe"
-import { GrilleStrobes } from "./street/GrilleStrobes"
+import { vehicule } from "./street/escorte/vehicules.js"
 import { Rain, type RainLights } from "./street/Rain"
 import { Occluder } from "./street/Occluder"
 import { noSpecular } from "./noSpecular"
@@ -38,46 +35,6 @@ function glowTexture() {
   c.fillRect(0, 0, 128, 128)
   glowTex = new THREE.CanvasTexture(cv)
   return glowTex
-}
-/** éclat de stroboscope : cœur très vif, retombée rapide, bords à zéro (pas de disque) */
-let flareTex: THREE.Texture | null = null
-function flareTexture() {
-  if (flareTex) return flareTex
-  const cv = document.createElement("canvas")
-  cv.width = cv.height = 128
-  const c = cv.getContext("2d")!
-  const g = c.createRadialGradient(64, 64, 0, 64, 64, 64)
-  g.addColorStop(0, "rgba(255,255,255,1)")
-  g.addColorStop(0.08, "rgba(255,255,255,0.7)")
-  g.addColorStop(0.22, "rgba(255,255,255,0.16)")
-  g.addColorStop(0.5, "rgba(255,255,255,0.03)")
-  g.addColorStop(1, "rgba(255,255,255,0)")
-  c.fillStyle = g
-  c.fillRect(0, 0, 128, 128)
-  flareTex = new THREE.CanvasTexture(cv)
-  return flareTex
-}
-/** traînée horizontale d'éclat (comme sur une optique de caméra) : fine, effilée aux bouts */
-let streakTex: THREE.Texture | null = null
-function streakTexture() {
-  if (streakTex) return streakTex
-  const cv = document.createElement("canvas")
-  cv.width = 256
-  cv.height = 16
-  const c = cv.getContext("2d")!
-  const img = c.createImageData(256, 16)
-  for (let y = 0; y < 16; y++)
-    for (let x = 0; x < 256; x++) {
-      const u = (x - 127.5) / 128
-      const v = (y - 7.5) / 8
-      const a = Math.pow(Math.max(0, 1 - Math.abs(u)), 3) * Math.exp(-v * v * 9)
-      const i = (y * 256 + x) * 4
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255
-      img.data[i + 3] = Math.round(255 * a)
-    }
-  c.putImageData(img, 0, 0)
-  streakTex = new THREE.CanvasTexture(cv)
-  return streakTex
 }
 function glowMat(color: string, opacity: number) {
   return new THREE.MeshBasicMaterial({
@@ -187,130 +144,54 @@ function LampLights() {
   )
 }
 
-/* ─── Feux de police des véhicules banalisés (repérés par nom dans les modèles) :
-   gyrophare de toit qui tourne (le faisceau balaie, le dôme s'illumine quand il
-   passe vers nous), stroboscopes de pare-brise et de calandre en triples éclats
-   alternés gauche / droite, comme la lumière qui entre par la fenêtre. ─── */
-const flash3 = (u: number) => {
-  let v = 0
-  for (let k = 0; k < 3; k++) {
-    const d = (u - (0.035 + k * 0.07)) / 0.019
-    v += Math.exp(-d * d)
-  }
-  return Math.min(1, v)
-}
-/** Feux d'un véhicule : gyrophare LED de toit (les LED s'allument en tournant,
-    un projecteur suit le faisceau et porte des ombres réelles sur la rue et les
-    façades), stroboscope de tableau de bord au bas du pare-brise et feux de
-    calandre en triples éclats gauche / droite, avec la lumière qu'ils jettent
-    devant le véhicule. Les anciens feux du modèle (dôme, rotor, barres de
-    pare-brise) sont remplacés. */
-function PoliceLights({
+/* ─── Véhicules banalisés du jeu Escorte (Talisman, 5008, Transporter) avec leurs
+   feux : gyrophare rond de toit qui tourne, barrette de pare-brise, modules de
+   calandre et de lunette en triples éclats. Ici, seulement la lumière qu'ils
+   projettent sur la rue (jamais de cône visible pour les feux de police). ─── */
+function PoliceVehicle({
+  type,
+  color,
   phase,
-  roof,
-  dash,
-  front,
-  grille,
-  heads,
   headBeam = true,
   rain,
-  children,
   ...props
 }: {
+  type: "berline" | "fourgon" | "suv"
+  color: number
+  /** décalage de l'horloge des feux */
   phase: number
-  /** gyrophare de toit, bas du pare-brise, avant (repère du véhicule, avant vers +x) */
-  roof: [number, number, number]
-  dash: [number, number, number]
-  front: [number, number, number]
-  /** centre des feux de calandre et écart entre les deux têtes */
-  grille: [number, number, number, number]
-  /** phares : hauteur et abscisse de l'avant (le faisceau part du centre de la face avant) */
-  heads: [number, number, number]
   /** projecteur des phares (non si un véhicule est garé juste devant) */
   headBeam?: boolean
   /** source bleue de ce véhicule dans la pluie (intensité mise à jour ici) */
   rain?: THREE.Vector4
-  children: React.ReactNode
 } & ThreeElements["group"]) {
-  const model = useRef<THREE.Group>(null)
-  const extras = useRef<THREE.Group>(null)
-  const leds = useRef<THREE.MeshStandardMaterial[]>([])
-  const left = useRef<[THREE.MeshStandardMaterial, boolean][]>([])
-  const right = useRef<[THREE.MeshStandardMaterial, boolean][]>([])
+  const car = useMemo(() => vehicule(type, color, BEACON_SPEED), [type, color])
+  const { roof, grille, spread, head: lamp } = car.at
+  const front = car.dims.length / 2 + 0.05
   const tick = useRef(0)
   const beam = useRef<THREE.SpotLight>(null)
   const beamTarget = useRef<THREE.Object3D>(null)
   const strobe = useRef<THREE.SpotLight>(null)
   const strobeTarget = useRef<THREE.Object3D>(null)
   const head = useRef<THREE.SpotLight>(null)
-  // éclat visible de chaque tête de stroboscope (pare-brise et calandre), gauche / droite
-  // éclats des stroboscopes (pare-brise et calandre) : point vif + fine traînée,
-  // la lumière, elle, est projetée par les projecteurs (pas de cône visible)
-  const flare = useMemo(() => {
-    const mk = (map: THREE.Texture, k: number) =>
-      new THREE.SpriteMaterial({ map, color: new THREE.Color(0.55 * k, 0.95 * k, 3 * k), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })
-    return { L: mk(flareTexture(), 1), R: mk(flareTexture(), 1), sL: mk(streakTexture(), 0.8), sR: mk(streakTexture(), 0.8) }
-  }, [])
-  useEffect(() => () => Object.values(flare).forEach((m) => m.dispose()), [flare])
-
   const headTarget = useRef<THREE.Object3D>(null)
   useLayoutEffect(() => {
-    // phares et feux arrière allumés (moteur qui tourne)
-    model.current?.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined
-      if (!m) return
-      if (o.name.startsWith("headlight")) {
-        m.emissive.set("#fff1da")
-        m.emissiveIntensity = 2.2
-      } else if (o.name.startsWith("taillight")) m.emissiveIntensity = 2.6
-    })
-    if (head.current && headTarget.current) head.current.target = headTarget.current
-    head.current?.layers.set(STREET_LIGHT_LAYER)
-    // anciens feux du modèle : retirés
-    model.current?.traverse((o) => {
-      if (["beacon-rotor", "beacon-dome", "strobe-ws-L", "strobe-ws-R", "strobe-grille-L", "strobe-grille-R"].includes(o.name)) o.visible = false
-    })
-    const L: THREE.MeshStandardMaterial[] = []
-    const lf: [THREE.MeshStandardMaterial, boolean][] = []
-    const rt: [THREE.MeshStandardMaterial, boolean][] = []
-    const take = (root: THREE.Object3D | null, withLeds: boolean) =>
-      root?.traverse((o) => {
-        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined
-        if (!m || !o.visible) return
-        const led = /^led-(\d+)$/.exec(o.name)
-        if (withLeds && led) L[Number(led[1])] = m
-        else if (o.name.endsWith("-L") && o.name.startsWith("strobe-")) lf.push([m, o.name.startsWith("strobe-ws")])
-        else if (o.name.endsWith("-R") && o.name.startsWith("strobe-")) rt.push([m, o.name.startsWith("strobe-ws")])
-      })
-    take(model.current, false)
-    take(extras.current, true)
-    leds.current = L.filter(Boolean)
-    left.current = lf
-    right.current = rt
-    if (beam.current && beamTarget.current) beam.current.target = beamTarget.current
-    beam.current?.layers.set(STREET_LIGHT_LAYER)
-    strobe.current?.layers.set(STREET_LIGHT_LAYER)
-    if (strobe.current && strobeTarget.current) strobe.current.target = strobeTarget.current
+    for (const [l, t] of [
+      [beam, beamTarget],
+      [strobe, strobeTarget],
+      [head, headTarget],
+    ] as const) {
+      if (!l.current || !t.current) continue
+      l.current.target = t.current
+      l.current.layers.set(STREET_LIGHT_LAYER)
+    }
   }, [])
   useFrame(({ clock }) => {
     const t = clock.elapsedTime + phase
-    // rotation rapide ; chaque LED s'allume quand le faisceau passe
+    const { l, r } = car.update(t, EYE_V)
+    // le projecteur suit le faisceau (de +x vers -z)
     const a = t * BEACON_SPEED
-    const n = leds.current.length
-    leds.current.forEach((m, k) => {
-      const d = Math.cos(a - (k / n) * Math.PI * 2)
-      m.emissiveIntensity = 0.15 + 9 * Math.pow(Math.max(0, d), 10)
-    })
-    // le projecteur suit le faisceau (même sens que l'ordre des LED : de +x vers -z)
-    if (beamTarget.current) beamTarget.current.position.set(roof[0] + Math.cos(a) * 8, roof[1] - 0.9, roof[2] - Math.sin(a) * 8)
-    // stroboscopes : triples éclats, gauche puis droite
-    const u = t % 0.42
-    const l = flash3(u)
-    const r = flash3(u - 0.21)
-    // derrière le pare-brise teinté, il faut des éclats bien plus forts pour qu'ils se voient
-    for (const [m, ws] of left.current) m.emissiveIntensity = 0.1 + (ws ? 32 : 30) * l
-    for (const [m, ws] of right.current) m.emissiveIntensity = 0.1 + (ws ? 32 : 30) * r
-    // ombres du faisceau : à chaque image quand on regarde dehors, sinon de temps en temps
+    if (beamTarget.current) beamTarget.current.position.set(roof.x + Math.cos(a) * 8, roof.y - 0.9, roof.z - Math.sin(a) * 8)
     if (beam.current) {
       beam.current.shadow.autoUpdate = false
       // en alternance d'un véhicule à l'autre : chaque ombre de faisceau redessine
@@ -323,46 +204,22 @@ function PoliceLights({
     const side = l >= r ? -1 : 1
     if (strobe.current) {
       strobe.current.intensity = 45 * Math.max(l, r)
-      strobe.current.position.z = front[2] + (side * grille[3]) / 2
+      strobe.current.position.z = (side * spread) / 2
     }
-    if (strobeTarget.current) strobeTarget.current.position.z = front[2] + side * 1.2
-    // le stroboscope de pare-brise éclaire l'habitacle et la vitre : il se voit d'en haut
-    flare.L.opacity = flare.sL.opacity = l
-    flare.R.opacity = flare.sR.opacity = r
-    if (rain && model.current) {
+    if (strobeTarget.current) strobeTarget.current.position.z = side * 1.2
+    if (rain) {
       // la pluie autour du véhicule prend les éclats et le faisceau qui passe
-      model.current.getWorldPosition(tmpV)
-      rain.set(tmpV.x, tmpV.y + roof[1], tmpV.z, 0.35 + 0.9 * Math.max(l, r))
+      car.root.getWorldPosition(tmpV)
+      rain.set(tmpV.x, tmpV.y + roof.y, tmpV.z, 0.35 + 0.9 * Math.max(l, r))
     }
   })
   return (
     <group {...props}>
-      <group ref={model}>{children}</group>
-      <group ref={extras}>
-        <LedRoofBeacon position={roof} />
-        <DashStrobe position={dash} />
-        <GrilleStrobes position={[grille[0], grille[1], grille[2]]} spread={grille[3]} />
-      </group>
-      <group>
-        {/* éclats : halos qui s'allument à chaque flash, au bas du pare-brise et sur la calandre */}
-        {(
-          [
-            [dash[0] + 0.05, dash[1] + 0.07, dash[2] - 0.09, "L", 0.13],
-            [dash[0] + 0.05, dash[1] + 0.07, dash[2] + 0.09, "R", 0.13],
-            [grille[0] + 0.04, grille[1], grille[2] - grille[3] / 2, "L", 0.16],
-            [grille[0] + 0.04, grille[1], grille[2] + grille[3] / 2, "R", 0.16],
-          ] as const
-        ).map(([x, y, z, k, sc], i) => (
-          <group key={i} position={[x, y, z]}>
-            <sprite material={k === "L" ? flare.L : flare.R} scale={sc} />
-            <sprite material={k === "L" ? flare.sL : flare.sR} scale={[sc * 5, sc * 0.35, 1]} />
-          </group>
-        ))}
-      </group>
+      <primitive object={car.root} />
       {/* faisceau du gyrophare : tourne, éclaire la rue et les façades, ombres réelles */}
       <spotLight
         ref={beam}
-        position={[roof[0], roof[1] + 0.05, roof[2]]}
+        position={[roof.x, roof.y + 0.05, roof.z]}
         color="#2f6bff"
         intensity={140}
         angle={0.42}
@@ -376,40 +233,24 @@ function PoliceLights({
         shadow-camera-far={28}
       />
       <object3D ref={beamTarget} />
-      {/* éclats vers l'avant (pare-brise et calandre) : sur la chaussée devant le véhicule */}
-      <spotLight ref={strobe} position={front} color="#3a74ff" intensity={0} angle={0.75} penumbra={0.7} distance={14} decay={1.5} />
-      <object3D ref={strobeTarget} position={[front[0] + 6, 0, front[2]]} />
+      {/* éclats de calandre : sur la chaussée devant le véhicule */}
+      <spotLight ref={strobe} position={[front, grille.y, 0]} color="#3a74ff" intensity={0} angle={0.75} penumbra={0.7} distance={14} decay={1.5} />
+      <object3D ref={strobeTarget} position={[front + 6, 0, 0]} />
       {/* phares : un seul projecteur large au centre de la face avant (les deux
           optiques allumées, la lumière sur la chaussée mouillée devant) */}
-      <spotLight
-        ref={head}
-        position={[heads[1], heads[0], 0]}
-        color="#fff0d8"
-        intensity={headBeam ? 38 : 0}
-        angle={0.62}
-        penumbra={0.75}
-        distance={24}
-        decay={1.4}
-      />
-      <object3D ref={headTarget} position={[heads[1] + 10, -0.6, 0]} />
+      <spotLight ref={head} position={[lamp.x, lamp.y, 0]} color="#fff0d8" intensity={headBeam ? 38 : 0} angle={0.62} penumbra={0.75} distance={24} decay={1.4} />
+      <object3D ref={headTarget} position={[lamp.x + 10, -0.6, 0]} />
       {/* faisceaux des phares dans la pluie (un par optique) */}
       {headBeam &&
         [-1, 1].map((sz) => (
-          <LightCone
-            key={sz}
-            color="#fff2dc"
-            power={0.085}
-            length={7}
-            r0={0.07}
-            r1={1.05}
-            position={[heads[1], heads[0], sz * heads[2]]}
-            rotation={[0, 0, Math.PI / 2 - 0.07]}
-          />
+          <LightCone key={sz} color="#fff2dc" power={0.085} length={7} r0={0.07} r1={1.05} position={[lamp.x, lamp.y, sz * lamp.z]} rotation={[0, 0, Math.PI / 2 - 0.07]} />
         ))}
     </group>
   )
 }
 
+/** place de l'œil à la fenêtre (les halos des feux dépendent de l'angle de vue) */
+const EYE_V = new THREE.Vector3(EYE.x, EYE.y, EYE.z)
 const tmpV = new THREE.Vector3()
 
 /** Enfants affichés seulement quand on regarde par la fenêtre */
@@ -576,50 +417,35 @@ export default function StreetSceneContent() {
         <OnlyLookingOut>
           <PoliceCordon width={13.8} position={[0, 0, STREET.cordonZ]} />
           <PoliceCordon width={13.8} position={[0, 0, -STREET.cordonZ]} rotation={[0, Math.PI, 0]} />
-          {/* fourgon : gyrophare sur le toit de la cabine ; voitures : au-dessus du conducteur */}
+          {/* deux Transporter en face, une Talisman, un 5008 garé sous la fenêtre */}
           {VANS.map((v, i) => (
-            <PoliceLights
+            <PoliceVehicle
               key={i}
+              type="fourgon"
+              color={i ? 0x8b9096 : 0x4a525e}
               phase={v.phase}
               headBeam={i === 0}
               rain={rainLights.vehicles[i]}
-              roof={[1.04, VAN.roofY, -0.58]}
-              dash={[1.84, 1.2, 0]}
-              front={[2.62, 0.75, 0]}
-              grille={[2.57, 0.795, 0, 0.48]}
-              heads={[0.9, 2.5, 0.66]}
               position={[v.x - STREET.x, 0, v.z]}
               rotation={[0, v.rotY, 0]}
-            >
-              <UnmarkedPoliceVan />
-            </PoliceLights>
+            />
           ))}
-          <PoliceLights
+          <PoliceVehicle
+            type="berline"
+            color={0x9aa1a9}
             phase={VEHICLE_PHASES[1]}
             rain={rainLights.vehicles[2]}
-            roof={[0.14, 1.43, -0.34]}
-            dash={[0.85, 0.95, 0]}
-            front={[2.38, 0.55, 0]}
-            grille={[2.385, 0.3, 0, 0.55]}
-            heads={[0.68, 2.36, 0.62]}
             position={[-1.7, 0, -6]}
             rotation={[0, -Math.PI / 2 + 0.12, 0]}
-          >
-            <UnmarkedPoliceCar />
-          </PoliceLights>
-          <PoliceLights
+          />
+          <PoliceVehicle
+            type="suv"
+            color={0x2f4570}
             phase={VEHICLE_PHASES[2]}
             rain={rainLights.vehicles[3]}
-            roof={[0.14, 1.43, -0.34]}
-            dash={[0.85, 0.95, 0]}
-            front={[2.38, 0.55, 0]}
-            grille={[2.385, 0.3, 0, 0.55]}
-            heads={[0.68, 2.36, 0.62]}
             position={[2.2, 0, -1.5]}
             rotation={[0, Math.PI / 2 - 0.35, 0]}
-          >
-            <UnmarkedPoliceCar />
-          </PoliceLights>
+          />
         </OnlyLookingOut>
       </group>
       {/* en face : trois immeubles côte à côte */}

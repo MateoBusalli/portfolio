@@ -17,9 +17,16 @@ de profondeur (`public/street/street-depth.png`), rendues depuis la scène 3D (`
    ```sh
    ffmpeg -framerate 25 -i <dossier>/frames/f%05d.jpg -c:v libx264 -preset slow -crf 24 \
      -pix_fmt yuv420p -tune film -movflags +faststart public/street/street-loop.mp4
-   cp <dossier>/street-depth.png <dossier>/street-still.jpg public/street/
+   ffmpeg -framerate 25 -i <dossier>/frames/f%05d.jpg -vf scale=1280:828 -c:v libx264 -preset slow -crf 24 \
+     -maxrate 1500k -bufsize 3000k -profile:v high -level 4.0 -pix_fmt yuv420p -tune film -movflags +faststart \
+     public/street/street-loop-720.mp4   # téléphones
+   ffmpeg -i <dossier>/street-still.jpg -vf scale=1600:-2 -q:v 3 public/street/street-still.jpg
+   cp <dossier>/street-depth.png public/street/
    ```
 5. Reporter `t0` de `<dossier>/meta.json` dans `src/components/crime/street/bake.json`
    (synchronise la lumière bleue de la pièce avec les gyrophares de la vidéo).
 
-Les feux bouclent sur `LOOP_S` (trip.ts) : 20 cycles de stroboscope, 19 tours de gyrophare.
+Les feux bouclent sur `LOOP_S` (trip.ts) : 20 cycles de stroboscope, 27 tours de gyrophare.
+
+Les véhicules et leurs feux viennent du jeu Escorte : `street/escorte/vehicules.js` est généré depuis
+le dépôt du jeu par `node tools/portfolio/build.mjs <portfolio>/src/components/crime/street/escorte`.
