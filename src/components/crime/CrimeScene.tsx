@@ -17,7 +17,7 @@ import {
 import { PerformanceMonitor } from "@react-three/drei"
 import * as THREE from "three"
 import { EVIDENCE, evidenceById, type EvidenceId } from "./evidence"
-import { anchorRef, anchors, ReplicaCtx, FOLDER_READ, isFramed, PEEKS, PHONE_SCREEN_RADIUS, portalEls, PORTALS, quadMatrix, RACK_UNIT, SURFACES } from "./portals"
+import { anchorRef, anchors, ReplicaCtx, WORK_LIGHT, FOLDER_READ, isFramed, PEEKS, PHONE_SCREEN_RADIUS, portalEls, PORTALS, quadMatrix, RACK_UNIT, SURFACES } from "./portals"
 import { PROFILE, SKILL_GROUPS } from "@/data/portfolio"
 import { clickable, pickable, CoatRack, Duck, Mug, Outlined, Safe, UvDecal, UvTraces } from "./Extras"
 import { Box, Ctx, Cyl, type V3 } from "./primitives"
@@ -41,7 +41,7 @@ import { PaperSheet } from "./SmallProps"
 import { USB_PIN, caseState, setCase, useCase } from "./investigation"
 import { StreetScene, WindowTrip } from "./Street"
 import { noSpecular } from "./noSpecular"
-import { PHOTO_Y, POPUP, applyIntroClip, dive, fold, loadProgress, folderProto, introClip, introSync, popupState } from "./intro/popup"
+import { PHOTO_Y, POPUP, applyIntroClip, dive, fold, loadProgress, shadowBoost, folderProto, introClip, introSync, popupState } from "./intro/popup"
 import { DeskProps } from "./intro/DeskProps"
 import { IntroFolder } from "./intro/IntroFolder"
 import { BRIEF0, BRIEF_S, DESK_ORIGIN, DESK_SCALE, FOLDER_SPOT, FOLDER_Y, INTRO_END, SCALE, SHOT_A, SPINE_X, briefingCam, coverAngle, ease, introCam, openView, popUnfold, sheetRect } from "./intro/paths"
@@ -1186,7 +1186,7 @@ function Server({
         <planeGeometry args={[0.41, 1.05]} />
         <meshBasicMaterial />
       </mesh>
-      <pointLight ref={work} position={[0.05, 0.65, 1.7]} color="#e8eeff" intensity={0} distance={3.2} decay={1.2} />
+      <pointLight visible={false} userData={WORK_LIGHT} ref={work} position={[0.05, 0.65, 1.7]} color="#e8eeff" intensity={0} distance={3.2} decay={1.2} />
       {/* front perforated mesh door (hinged left at x=-0.225, inner face z=0.346 >= 0.34) */}
       <group ref={door} position={[-0.225, 0, 0.35]}>
         {B([0.022, 0.627, 0.004], [0.044, 1.138, 0.016], mats.panel, true)}
@@ -1394,7 +1394,7 @@ function Badge({ flipped, reduced, lang }: { flipped: boolean; reduced: boolean;
         <bufferGeometry />
         <meshStandardMaterial map={lanyardTex} roughness={0.8} side={THREE.DoubleSide} />
       </mesh>
-      <pointLight ref={work} position={[0, 0.5, 0.15]} color="#fff6e6" intensity={0} distance={1.4} decay={1.2} />
+      <pointLight visible={false} userData={WORK_LIGHT} ref={work} position={[0, 0.5, 0.15]} color="#fff6e6" intensity={0} distance={1.4} decay={1.2} />
     </group>
   )
 }
@@ -1752,7 +1752,7 @@ function Cabinet({
         <planeGeometry args={[0.1, 0.1]} />
         <meshBasicMaterial visible={false} />
       </mesh>
-      {!replica && <pointLight ref={lamp} position={READ_POS.clone().addScaledVector(READ_NORMAL, 0.6)} color="#fff3e0" intensity={0} distance={1.6} decay={1.4} />}
+      {!replica && <pointLight visible={false} userData={WORK_LIGHT} ref={lamp} position={READ_POS.clone().addScaledVector(READ_NORMAL, 0.6)} color="#fff3e0" intensity={0} distance={1.6} decay={1.4} />}
       {/* tiroir du haut ouvert */}
       <group
         ref={drawer}
@@ -2352,6 +2352,7 @@ function Lamp({ reduced }: { reduced: boolean }) {
             angle={0.66}
             penumbra={0.6}
             castShadow
+            userData={{ shadowEvery: 4 }}
             shadow-mapSize={[SHADOW_MD, SHADOW_MD]}
             shadow-camera-near={0.14}
             shadow-camera-far={5.5}
@@ -2380,6 +2381,7 @@ function BigDesk() {
   const g = useRef<THREE.Group>(null)
   const { reduced } = useContext(Ctx)
   const { lang } = useI18n()
+  const far = useMemo(() => !isCompact(), [])
   const cork = useMemo(() => corkboardTexture(true), [])
   useEffect(() => () => cork.dispose(), [cork])
   const n = useRef(0)
@@ -2455,8 +2457,13 @@ function BigDesk() {
         <group position={[-3, 0, 0]}>
           <LeftWall />
         </group>
-        <Cabinet focused={false} sub={null} lang={lang} onSub={noPeek} />
-        <Plant position={[-2.6, 0, -2.6]} rotation={[0, 0.6, 0]} scale={1.2} reduced={reduced} />
+        {/* téléphone : on s'en passe (185 objets à dessiner pour une silhouette au loin) */}
+        {!far ? null : (
+          <>
+            <Cabinet focused={false} sub={null} lang={lang} onSub={noPeek} />
+            <Plant position={[-2.6, 0, -2.6]} rotation={[0, 0.6, 0]} scale={1.2} reduced={reduced} />
+          </>
+        )}
       </group>
     </ReplicaCtx.Provider>
   )
@@ -2594,7 +2601,7 @@ function MiniFolder() {
       el.removeEventListener("click", click)
     }
   }, [gl, clock])
-  useFrame(({ raycaster, pointer, camera }, dt) => {
+  useFrame(({ raycaster, pointer, camera, clock }, dt) => {
     const h = holder.current
     if (!h) return
     // survol : le rayon du curseur croise le dossier (fermé : sa page ; ouvert : les
@@ -2632,6 +2639,7 @@ function MiniFolder() {
       }
     }
     open.current = THREE.MathUtils.damp(open.current, goal, 4.5, dt)
+    if (Math.abs(goal - open.current) > 0.01) shadowBoost.until = clock.elapsedTime + 0.4
     const ang = Math.PI * easeInOutCubic(clamp01(open.current))
     if (cover.current) cover.current.rotation.z = ang
     if (pop.current) {
@@ -3131,6 +3139,7 @@ function Window({ reduced, onPeek }: { reduced: boolean; onPeek: (id: string | n
         distance={14}
         decay={1.1}
         castShadow
+        userData={{ shadowEvery: 3 }}
         shadow-mapSize={[SHADOW_MD, SHADOW_MD]}
         shadow-bias={-0.0004}
         shadow-camera-near={1}
@@ -3503,14 +3512,14 @@ function ForensicCase({ onPeek }: { onPeek: (id: string | null) => void }) {
       </Outlined>
       {/* halo violet de la lampe : hors du groupe de la lampe (qu'on masque quand
           on la prend) pour que le nombre de lumières visibles ne change jamais */}
-      <pointLight ref={uvHalo} position={[0.02, 0.168, -0.14]} color="#8b5cff" intensity={0} distance={0.5} decay={1.5} />
+      <pointLight visible={false} userData={WORK_LIGHT} ref={uvHalo} position={[0.02, 0.168, -0.14]} color="#8b5cff" intensity={0} distance={0.5} decay={1.5} />
       <Outlined enabled={() => fx.idle && (!fx.peek || (fx.peek === "case" && fx.uv))}>
       {/* cadrage du gros plan : vue plongeante sur la mousse, couvercle en haut */}
       <mesh ref={anchorRef("case")} position={[0, 0.14, 0.03]} rotation={[-(Math.PI / 2 - 0.62), 0, 0]} raycast={() => null}>
         <planeGeometry args={[0.1, 0.1]} />
         <meshBasicMaterial visible={false} />
       </mesh>
-      <pointLight ref={glow} position={[0, 0.7, 0.35]} color="#fff3e0" intensity={0} distance={1.4} decay={1.5} />
+      <pointLight visible={false} userData={WORK_LIGHT} ref={glow} position={[0, 0.7, 0.35]} color="#fff3e0" intensity={0} distance={1.4} decay={1.5} />
       {/* ── coque de la valise (modèle Gemini) ── */}
       <CaseBase />
 
@@ -4010,7 +4019,7 @@ function InvestigationBoard({
           <meshStandardMaterial color="#b3242b" roughness={0.7} />
         </mesh>
       ))}
-      {!replica && <pointLight ref={lamp} position={[0, 0.25, 0.9]} color="#fff2df" intensity={0} distance={2.6} decay={1.4} />}
+      {!replica && <pointLight visible={false} userData={WORK_LIGHT} ref={lamp} position={[0, 0.25, 0.9]} color="#fff2df" intensity={0} distance={2.6} decay={1.4} />}
     </group>
   )
 }
@@ -4167,7 +4176,7 @@ function UVScan({ focused: f }: { focused: EvidenceId | null }) {
         <cylinderGeometry args={[0.5, 0.5, 0.03, 48, 1, true]} />
         <meshBasicMaterial ref={mat} color="#a855f7" transparent opacity={0} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
       </mesh>
-      <pointLight ref={light} color="#a855f7" distance={2.5} decay={1.5} intensity={0} />
+      <pointLight visible={false} userData={WORK_LIGHT} ref={light} color="#a855f7" distance={2.5} decay={1.5} intensity={0} />
     </>
   )
 }
@@ -4181,6 +4190,88 @@ const torchPos = new THREE.Vector3()
 const torchUp = new THREE.Vector3()
 const torchDir = new THREE.Vector3()
 const TORCH_GAIN = 0.05
+
+type ShadowLight = THREE.DirectionalLight | THREE.SpotLight | THREE.PointLight
+
+/* Détails invisibles : la scène compte ~2 000 objets, dessinés un par un, dont un bon
+   quart ne fait pas 4 pixels à l'écran en vue d'ensemble (vis, touches, punaises…).
+   Ceux-là ne sont plus dessinés tant qu'ils restent sous ce seuil ; ils reviennent
+   dès que la caméra s'approche (gros plans, plongée dans le mini-dossier). On les
+   retire du calque de rendu plutôt que de toucher à « visible », que la scène pilote.
+   Jamais retirés : ce qui brille (voyants, écrans : le halo les fait exister même
+   minuscules), les matières non éclairées, les maillages instanciés. */
+const CULL_PX = TOUCH ? 2.6 : 2
+/** calque de sélection du contour jaune (postprocessing, valeur par défaut) */
+const SELECT_LAYER = 10
+function SmallCull() {
+  const { reduced } = useContext(Ctx)
+  const list = useRef<THREE.Mesh[]>([])
+  const culled = useRef(new Set<THREE.Mesh>())
+  const n = useRef(0)
+  const cursor = useRef(0)
+  const c = useMemo(() => new THREE.Vector3(), [])
+  useEffect(
+    () => () => {
+      culled.current.forEach((m) => m.layers.enable(0))
+      culled.current.clear()
+    },
+    []
+  )
+  useFrame(({ scene, camera, gl, clock }) => {
+    // pas avant la fin de l'intro : le préchauffage et le dépliage dessinent tout
+    if (!reduced && clock.elapsedTime < popupState.start + POPUP.camera[1]) return
+    if (n.current++ % 60 === 0) {
+      const found: THREE.Mesh[] = []
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh
+        if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh || (m as THREE.SkinnedMesh).isSkinnedMesh) return
+        if (!culled.current.has(m) && !m.layers.isEnabled(0)) return
+        const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial | undefined
+        if (!mat || !mat.isMeshStandardMaterial || mat.toneMapped === false) return
+        if (mat.emissiveIntensity > 0.05 && mat.emissive.getHex() !== 0) return
+        found.push(m)
+      })
+      list.current = found
+      // maillages retirés de la scène entre-temps
+      culled.current.forEach((m) => {
+        if (!m.parent) culled.current.delete(m)
+      })
+    }
+    const all = list.current
+    if (!all.length) return
+    const cam = camera as THREE.PerspectiveCamera
+    const k = gl.domElement.height / 2 / Math.tan((cam.fov * Math.PI) / 360)
+    // un huitième de la liste par image (tout, pendant une plongée : la caméra file)
+    const count = dive.t0 >= 0 ? all.length : Math.ceil(all.length / 8)
+    for (let i = 0; i < count; i++) {
+      const m = all[cursor.current++ % all.length]
+      const g = m.geometry
+      if (!g.boundingSphere) g.computeBoundingSphere()
+      const bs = g.boundingSphere
+      if (!bs) continue
+      const e = m.matrixWorld.elements
+      const sx = e[0] * e[0] + e[1] * e[1] + e[2] * e[2]
+      const sy = e[4] * e[4] + e[5] * e[5] + e[6] * e[6]
+      const sz = e[8] * e[8] + e[9] * e[9] + e[10] * e[10]
+      const r = bs.radius * Math.sqrt(Math.max(sx, sy, sz))
+      const d = c.copy(bs.center).applyMatrix4(m.matrixWorld).distanceTo(cam.position)
+      const px = (r * k) / Math.max(d, 0.001)
+      const on = m.layers.isEnabled(0)
+      // pièce survolée (calque du contour jaune) : le contour gère lui-même ce calque
+      if (m.layers.isEnabled(SELECT_LAYER)) {
+        if (!on) m.layers.enable(0)
+        culled.current.delete(m)
+      } else if (on && px < CULL_PX) {
+        m.layers.disable(0)
+        culled.current.add(m)
+      } else if (!on && culled.current.has(m) && px > CULL_PX * 1.3) {
+        m.layers.enable(0)
+        culled.current.delete(m)
+      }
+    }
+  })
+  return null
+}
 
 function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | null }) {
   const spot = useRef<THREE.SpotLight>(null)
@@ -4221,6 +4312,7 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
   // en automatique, chaque rendu de la scène (passe principale, profondeur et masque
   // du contour jaune) les recalculait toutes
   const shadowTick = useRef(0)
+  const shadowLights = useRef<ShadowLight[]>([])
   useEffect(() => {
     gl.shadowMap.autoUpdate = false
     gl.shadowMap.needsUpdate = true
@@ -4242,6 +4334,9 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
   const outK = useRef(0)
   const introFog = useRef(1)
   const { reduced } = useContext(Ctx)
+  // une pièce s'ouvre, se referme ou change : ses ombres suivent à plein rythme
+  const stateKey = `${focused}|${peek}`
+  const lastKey = useRef(stateKey)
   useFrame(({ camera, pointer, clock }, dt) => {
     // téléphone : visée directe au sol, au centre de la pièce, en dérive lente ;
     // lampe UV en main : la torche suit le doigt (il faut pouvoir balayer le tableau)
@@ -4262,14 +4357,37 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
       scene.fog.near = THREE.MathUtils.lerp(Math.max(4, camD - 2) + 70 * (wide - 0.8) * 5, 5, out)
       scene.fog.far = THREE.MathUtils.lerp(camD + 20 + 700 * wide, 36, out)
     }
+    // ombres : chaque lumière recalcule les siennes à son rythme (userData.shadowEvery,
+    // en images ; deux fois plus lent sur téléphone). La pièce est figée : hors de
+    // l'intro, d'une plongée ou d'une pièce qui s'anime (shadowBoost), une image sur
+    // 3 à 6 suffit, et les lumières ne tombent pas toutes sur la même image.
     const tick = shadowTick.current++
-    if (tick % (TOUCH ? 2 : 1) === 0) gl.shadowMap.needsUpdate = true
-    // grande lumière d'ambiance (toute la pièce, 2048 px) : chaque image pendant
-    // l'intro (tout tombe), puis une image sur trois, la pièce bouge peu
-    if (key.current) {
-      key.current.shadow.autoUpdate = false
-      if (tick < 900 || tick % 3 === 0) key.current.shadow.needsUpdate = true
+    if (tick % 90 === 0) {
+      const found: ShadowLight[] = []
+      scene.traverse((o) => {
+        const l = o as ShadowLight
+        if (l.isLight && l.castShadow && l.shadow) {
+          l.shadow.autoUpdate = false
+          found.push(l)
+        }
+      })
+      shadowLights.current = found
     }
+    if (lastKey.current !== stateKey) {
+      lastKey.current = stateKey
+      shadowBoost.until = clock.elapsedTime + 2.5
+    }
+    const moving = reduced ? false : clock.elapsedTime < popupState.start + POPUP.camera[1] + 0.5 || dive.t0 >= 0 || clock.elapsedTime < shadowBoost.until
+    let any = false
+    shadowLights.current.forEach((l, i) => {
+      if (l.intensity <= 0) return
+      const every = moving ? (TOUCH ? 2 : 1) : ((l.userData.shadowEvery as number | undefined) ?? 2) * (TOUCH ? 2 : 1)
+      if ((tick + i) % every === 0) {
+        l.shadow.needsUpdate = true
+        any = true
+      }
+    })
+    if (any) gl.shadowMap.needsUpdate = true
     ray.setFromCamera(pointer, camera)
     let best = Infinity
     if (drift) {
@@ -4339,6 +4457,7 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
         intensity={1.1}
         color="#dfe6ff"
         castShadow
+        userData={{ shadowEvery: 3 }}
         shadow-mapSize={[SHADOW_LG, SHADOW_LG]}
         shadow-camera-left={-5}
         shadow-camera-right={5}
@@ -4354,10 +4473,58 @@ function Lights({ focused, peek }: { focused: EvidenceId | null; peek: string | 
         distance={0}
         decay={0}
         color="#fff4dc"
-        castShadow
-        shadow-mapSize={[SHADOW_MD, SHADOW_MD]}
-        shadow-bias={-0.0008}
       />
+      <WorkLights />
+    </>
+  )
+}
+
+/* Lumières d'appoint (lecture d'une pièce en gros plan) : une dizaine dans la scène,
+   éteintes presque tout le temps, alors que chaque lumière montée se paie à chaque
+   pixel. Elles restent en place comme simples réglages (invisibles : le moteur ne
+   les compte pas) ; deux vraies lumières prennent à chaque image la place et les
+   réglages des deux plus fortes. */
+function WorkLights() {
+  const a = useRef<THREE.PointLight>(null)
+  const b = useRef<THREE.PointLight>(null)
+  const list = useRef<THREE.PointLight[]>([])
+  const n = useRef(0)
+  useFrame(({ scene }) => {
+    if (n.current++ % 90 === 0) {
+      const found: THREE.PointLight[] = []
+      scene.traverse((o) => {
+        if (o.userData.work && (o as THREE.PointLight).isPointLight) found.push(o as THREE.PointLight)
+      })
+      list.current = found
+    }
+    let first: THREE.PointLight | null = null
+    let second: THREE.PointLight | null = null
+    for (const l of list.current) {
+      if (l.intensity <= 0.002) continue
+      if (!first || l.intensity > first.intensity) {
+        second = first
+        first = l
+      } else if (!second || l.intensity > second.intensity) second = l
+    }
+    const relay = (dst: THREE.PointLight | null, src: THREE.PointLight | null) => {
+      if (!dst) return
+      if (!src) {
+        dst.intensity = 0
+        return
+      }
+      dst.intensity = src.intensity
+      dst.color.copy(src.color)
+      dst.distance = src.distance
+      dst.decay = src.decay
+      src.getWorldPosition(dst.position)
+    }
+    relay(a.current, first)
+    relay(b.current, second)
+  })
+  return (
+    <>
+      <pointLight ref={a} intensity={0} distance={2} decay={1.4} />
+      <pointLight ref={b} intensity={0} distance={2} decay={1.4} />
     </>
   )
 }
@@ -5215,6 +5382,9 @@ function Ready({ onReady, playing, t0 }: { onReady?: () => void; playing: boolea
           const vis = all.map((o) => o.visible)
           const cull = all.map((o) => o.frustumCulled)
           for (const o of all) {
+            // les lumières gardent leur état : une lumière masquée (lumière d'appoint)
+            // rallumée ici changerait le nombre de lumières, donc tous les shaders
+            if ((o as THREE.Light).isLight) continue
             const draw = (o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints
             o.visible = !draw || batch.has(o)
             if (batch.has(o)) o.frustumCulled = false
@@ -5291,8 +5461,11 @@ export default function CrimeScene(props: CrimeSceneProps) {
       camera={{ fov: 30, near: 0.1, far: 80, position: [20, 18, 20] }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
       // téléphones : écrans plus petits et souvent moins lumineux, la pièce y paraissait trop sombre
-      onCreated={({ gl }) => {
+      onCreated={({ gl, raycaster }) => {
         gl.toneMappingExposure = mobile ? 1.4 : 1
+        // les détails trop petits à l'écran sont retirés du calque de rendu (SmallCull) :
+        // le pointeur, lui, continue de tout voir
+        raycaster.layers.enableAll()
         // contrôle d'erreurs des shaders (getProgramInfoLog) : ~70 ms par programme,
         // en bloquant, soit 3 à 4 s de chargement ; on ne le garde qu'en développement
         gl.debug.checkShaderErrors = import.meta.env.DEV
@@ -5313,6 +5486,7 @@ export default function CrimeScene(props: CrimeSceneProps) {
         />
         <Rig focused={props.focused} sub={props.sub} peek={props.peek} />
         <Lights focused={props.focused} peek={props.peek} />
+        <SmallCull />
         <Selection>
           <EffectComposer multisampling={mobile ? 0 : 2} autoClear={false}>
             <Outline blur visibleEdgeColor={0xffd43b} hiddenEdgeColor={0xffd43b} edgeStrength={6} width={1200} />

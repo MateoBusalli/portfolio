@@ -14,6 +14,9 @@ import { lookingOut } from "../trip"
 import { REDACT_AT, REDACT_DUR } from "./briefShots"
 import { REDACT_RECTS } from "./ficheRedact"
 
+/** ombres de la lampe de travail : carte plus petite sur téléphone */
+const LAMP_MAP = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches ? 1024 : 2048
+
 /** la fiche de renseignement (sans caviardage : il est dessiné par-dessus) */
 export const ficheSrc = (lang: "fr" | "en") => `${import.meta.env.BASE_URL}intro/fiche-${lang}.jpg`
 const pageLang = (): "fr" | "en" => (document.documentElement.lang === "fr" ? "fr" : "en")
@@ -225,7 +228,7 @@ export function IntroFolder() {
       {/* pouf de poussière, autour du dossier fermé */}
       <points geometry={res.dust.geo} material={res.dust.mat} position={[SPINE_X + (0.27 * 30) / 2, FOLDER_Y, 0]} frustumCulled={false} raycast={() => null} />
       {/* lampe de bureau (l'ampoule du modèle) : lumière chaude sur le dossier */}
-      <spotLight ref={lamp} position={lampPos.toArray()} angle={0.7} penumbra={0.9} intensity={210} distance={70} decay={1.1} color="#ffd9a6" castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0002} shadow-normalBias={0.04} shadow-camera-near={2} shadow-camera-far={60} />
+      <spotLight ref={lamp} position={lampPos.toArray()} angle={0.7} penumbra={0.9} intensity={210} distance={70} decay={1.1} color="#ffd9a6" castShadow userData={{ shadowEvery: 6 }} shadow-mapSize={[LAMP_MAP, LAMP_MAP]} shadow-bias={-0.0002} shadow-normalBias={0.04} shadow-camera-near={2} shadow-camera-far={60} />
     </group>
   )
 }

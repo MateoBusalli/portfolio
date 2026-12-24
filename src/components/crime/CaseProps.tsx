@@ -8,7 +8,7 @@ import * as THREE from "three"
 import { useI18n } from "@/context/i18n"
 import { Ctx } from "./primitives"
 import { fx, powerOff } from "./eggs"
-import { anchorRef, ReplicaCtx } from "./portals"
+import { anchorRef, ReplicaCtx, WORK_LIGHT } from "./portals"
 import { clickable, MONO, Outlined, pickable, SANS } from "./Extras"
 import { DrawerContents, KeyRing } from "./DrawerModels"
 import { LockHousing, LockWheel } from "./SmallProps"
@@ -290,7 +290,7 @@ export function DeskDrawer({
         <planeGeometry args={[0.1, 0.1]} />
         <meshBasicMaterial visible={false} />
       </mesh>
-      {!replica && <pointLight ref={lamp} position={[0.05, 0.3, 0.45]} color="#fff1dc" intensity={0} distance={1.4} decay={1.4} />}
+      {!replica && <pointLight visible={false} userData={WORK_LIGHT} ref={lamp} position={[0.05, 0.3, 0.45]} color="#fff1dc" intensity={0} distance={1.4} decay={1.4} />}
       <group ref={slide}>
         <Outlined enabled={pickable}>
           <group {...clickable(() => onPeek("drawer"))}>

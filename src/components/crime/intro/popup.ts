@@ -80,3 +80,7 @@ export const dive = { t0: -1, m: new THREE.Matrix4(), off: new THREE.Vector3(), 
 export function loadProgress(v: number) {
   window.dispatchEvent(new CustomEvent("mb:load", { detail: Math.min(1, Math.max(0, v)) }))
 }
+
+/** une pièce s'anime : jusqu'à cette heure (horloge de la scène), les ombres sont
+    recalculées à plein rythme (sinon une image sur 3 à 6, voir Lights) */
+export const shadowBoost = { until: 0 }

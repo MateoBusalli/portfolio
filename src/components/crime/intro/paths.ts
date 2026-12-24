@@ -77,9 +77,12 @@ const set = (v: THREE.Vector3, x: number, y: number, z: number) => v.set(x, y, z
 /** 1. contre-plongée : un peu sous le plateau, de face, on s'approche lentement */
 function shotA(T: number, aspect: number, pos: THREE.Vector3, look: THREE.Vector3) {
   const u = easeInOut(T / SHOT_A) * 0.85 + (T / SHOT_A) * 0.15
-  const fit = Math.max(1, 1.5 / aspect)
-  set(pos, lerp(10, 5, u), FOLDER_Y - lerp(3.2, 1.6, u), lerp(100, 62, u) * fit)
-  set(look, lerp(0, -1, u), FOLDER_Y + lerp(9, 6, u), lerp(-8, -6, u))
+  // écran en portrait : on ne recule pas jusqu'à voir tout le bureau (il serait
+  // minuscule), on cadre le portable et la place du dossier
+  const portrait = aspect < 1
+  const fit = portrait ? Math.min(2, 1.5 / aspect) : Math.max(1, 1.5 / aspect)
+  set(pos, portrait ? lerp(-2, -5, u) : lerp(10, 5, u), FOLDER_Y - lerp(3.2, 1.6, u), lerp(100, 62, u) * fit)
+  set(look, portrait ? lerp(-5, -6, u) : lerp(0, -1, u), FOLDER_Y + lerp(9, 6, u), lerp(-8, -6, u))
 }
 
 /** 2. plongée presque isométrique sur la place du dossier, légère dérive */

@@ -7,7 +7,7 @@ import { Select } from "@react-three/postprocessing"
 import * as THREE from "three"
 import { Box, Cyl, type V3 } from "./primitives"
 import { findEgg, fx } from "./eggs"
-import { anchorRef } from "./portals"
+import { anchorRef, WORK_LIGHT } from "./portals"
 import { SafeBody, SafeDoor } from "./SafeShell"
 import { coatParts, notePocket } from "./TrenchModel"
 import { CoffeeMug, RubberDuck } from "./SmallProps"
@@ -289,7 +289,7 @@ function CoatLight() {
   useFrame((_, dt) => {
     if (l.current) l.current.intensity = THREE.MathUtils.damp(l.current.intensity, fx.peek === "coat" ? 1.4 : 0, 4, dt)
   })
-  return <pointLight ref={l} position={[HOOK + 0.9, 1.45, 0.25]} color="#fff0dc" intensity={0} distance={2.2} decay={1.3} />
+  return <pointLight visible={false} userData={WORK_LIGHT} ref={l} position={[HOOK + 0.9, 1.45, 0.25]} color="#fff0dc" intensity={0} distance={2.2} decay={1.3} />
 }
 
 export function CoatRack({ position, rotation, onPeek, lang }: { position: V3; rotation: V3; onPeek: (id: string | null) => void; lang: "fr" | "en" }) {
@@ -548,8 +548,8 @@ export function Safe({ position, onPeek, lang }: { position: V3; onPeek: (id: st
             <meshStandardMaterial map={flag} color="#d6cfbf" roughness={0.95} side={THREE.DoubleSide} />
           </mesh>
         </group>
-        <pointLight ref={glow} position={[-0.02, iy + ih * 0.8, 0]} color="#ffd9a0" intensity={0} distance={0.7} decay={1.6} />
-        <pointLight ref={face} position={[0.95, F + H * 0.75, 0.15]} color="#fff1dc" intensity={0} distance={1.8} decay={1.4} />
+        <pointLight visible={false} userData={WORK_LIGHT} ref={glow} position={[-0.02, iy + ih * 0.8, 0]} color="#ffd9a0" intensity={0} distance={0.7} decay={1.6} />
+        <pointLight visible={false} userData={WORK_LIGHT} ref={face} position={[0.95, F + H * 0.75, 0.15]} color="#fff1dc" intensity={0} distance={1.8} decay={1.4} />
         {/* gros plans : la porte, puis l'intérieur */}
         <mesh ref={anchorRef("safe")} position={[D / 2 + 0.03, F + H / 2, 0]} rotation={[0, Math.PI / 2, 0]} raycast={() => null}>
           <planeGeometry args={[0.1, 0.1]} />

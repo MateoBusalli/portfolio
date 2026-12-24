@@ -68,6 +68,10 @@ export const isFramed = (id: EvidenceId | null): id is EvidenceId => !!id && !!P
     ni lumière, ni effet de jeu */
 export const ReplicaCtx = createContext(false)
 
+/** lumière d'appoint (lecture d'une pièce en gros plan) : gardée dans la scène comme
+    simple réglage, invisible ; deux vraies lumières la relaient (WorkLights) */
+export const WORK_LIGHT = { work: true }
+
 export const anchors = new Map<string, THREE.Mesh>()
 export const portalEls = new Map<string, HTMLElement>()
 

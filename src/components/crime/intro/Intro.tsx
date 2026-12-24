@@ -12,6 +12,7 @@ import { introSync } from "./popup"
 import "./intro.css"
 
 type Phase = "wait" | "done"
+const TOUCH = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
 export function Intro({
   ready,
   reduced,
@@ -146,7 +147,8 @@ export function Intro({
         <div className="ix-ui">
           <button type="button" onClick={skip}>
             {t({ fr: "Passer l'intro", en: "Skip intro" })}
-            <kbd>{t({ fr: "Échap", en: "Esc" })}</kbd>
+            {/* pas de clavier sur un écran tactile */}
+            {!TOUCH && <kbd>{t({ fr: "Échap", en: "Esc" })}</kbd>}
           </button>
         </div>
       )}
